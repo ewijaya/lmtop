@@ -44,7 +44,9 @@ and selects only `idx` and `metadata`. The wire reader skips unrelated
 fields. `step_payload` contains prompts, responses and tool I/O and is
 never selected. The summary query reads IDs, workspace URIs and
 timestamps. It never selects `title`, `preview` or `raw_summary`.
-Only the project basename reaches a session.
+Only the project basename reaches a session. Doctor additionally counts
+run states, killed flags, nesting depths and matching trajectory links.
+It does not output trajectory or cascade IDs.
 
 **The generation blob contains the full prompt, tools and messages.**
 For a previously unseen model enum, lmtop reads at most one such blob

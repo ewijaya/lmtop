@@ -299,6 +299,11 @@ layout is used on macOS and Windows, where it remains unverified.
 | `conversations/<uuid>.db`, `steps` | `idx`, `metadata` where `step_type = 15` | Timestamped response accounting |
 | Same database, `gen_metadata` | `data` for one `idx` on first encounter with an unrecognized enum | Verify response and model identity, extract served ID, optional request effort and context window |
 
+Doctor also reads `status`, `killed` and `nesting_depth` from the
+summaries. In retained conversation files it counts `trajectory_meta`
+IDs and checks whether their `cascade_id` matches the conversation.
+Only aggregate counts appear in diagnostics.
+
 The collector opens SQLite read-only with a 100 ms busy timeout. The
 database and WAL modification times and sizes gate incremental reads.
 When steps grow, the collector revisits the last response or the first

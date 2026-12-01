@@ -302,6 +302,16 @@ fn doctor_reports_retained_model_counts_and_uses_the_injected_cli() {
     assert_eq!((d.conversations, d.missing, d.skipped), (1, 1, 0));
     assert_eq!(d.models["gemini-4-neon"], 1);
     assert_eq!(d.other, ["agy_field_16"]);
+    assert_eq!(d.run_states["IDLE"], 1);
+    assert_eq!(
+        (d.killed, d.max_depth, d.trajectories),
+        (Some(0), Some(0), Some((1, 1)))
+    );
+    db.execute_batch("DROP TABLE trajectory_meta").unwrap();
+    let (s, d) = c.scan_for_doctor(&ctx(), true);
+    assert_eq!(d.trajectories, None);
+    assert_eq!(s.health.status, CollectorStatus::Degraded);
+    assert_eq!(s.week.unwrap().tokens.total(), 50);
 }
 
 fn quota_report() -> serde_json::Value {

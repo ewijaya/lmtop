@@ -432,17 +432,73 @@ impl AntigravityCollector {
         });
     }
 
+    fn storage_diagnostics(
+        &self,
+        dir: &Path,
+        ctx: &ScanContext,
+        details: &mut AntigravityDoctor,
+    ) -> rusqlite::Result<()> {
+        // These columns describe process state. Keep them off the usage path.
+        let db = open_db(&dir.join("conversation_summaries.db"))?;
+        let mut stmt =
+            db.prepare("SELECT status, killed, nesting_depth FROM conversation_summaries")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let raw: Option<String> = row.get(0)?;
+            let state = raw
+                .as_deref()
+                .and_then(|s| s.strip_prefix("CASCADE_RUN_STATUS_"))
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.len() <= 48
+                        && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+                })
+                .unwrap_or("unavailable");
+            *details.run_states.entry(state.to_owned()).or_default() += 1;
+            if let Some(killed) = row.get::<_, Option<bool>>(1)? {
+                *details.killed.get_or_insert(0) += usize::from(killed);
+            }
+            details.max_depth = details.max_depth.max(row.get::<_, Option<u32>>(2)?);
+        }
+        let cutoff = ctx.retention_cutoff();
+        let mut total = 0;
+        let mut linked = 0;
+        for (id, file) in &self.files {
+            if file.signature.is_none()
+                || self
+                    .summaries
+                    .get(id)
+                    .and_then(|s| s.modified)
+                    .is_some_and(|t| t < cutoff)
+            {
+                continue;
+            }
+            let path = dir.join("conversations").join(format!("{id}.db"));
+            let db = open_db(&path)?;
+            let (n, matching): (u32, u32) = db.query_row(
+                "SELECT count(trajectory_id), count(trajectory_id) FILTER (WHERE cascade_id = ?1)
+                 FROM trajectory_meta",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            total += u64::from(n);
+            linked += u64::from(matching);
+        }
+        details.trajectories = Some((linked, total));
+        Ok(())
+    }
+
     pub(crate) fn scan_for_doctor(
         &mut self,
         ctx: &ScanContext,
         offline: bool,
     ) -> (ProviderSnapshot, AntigravityDoctor) {
-        let snapshot = self.scan_impl(ctx, !offline);
+        let mut snapshot = self.scan_impl(ctx, !offline);
         if self.enabled && !offline && self.version.is_none() {
             self.read_version();
         }
         let s = &self.stats;
-        let details = AntigravityDoctor {
+        let mut details = AntigravityDoctor {
             log_hits: self.log_report.available.then_some(self.log_report.count),
             log_errors: self.log_report.errors,
             last_hit: snapshot.quota_exhaustion.as_ref().map(|h| h.label(ctx.now)),
@@ -462,7 +518,29 @@ impl AntigravityCollector {
             models: s.models.clone(),
             unknown: s.unknown.iter().copied().collect(),
             other: s.other.iter().cloned().collect(),
+            ..Default::default()
         };
+        if self.enabled
+            && details.readable
+            && let Some(dir) = &self.dir
+            && self.storage_diagnostics(dir, ctx, &mut details).is_err()
+        {
+            let note = snapshot.health.message.get_or_insert_default();
+            if !note.is_empty() {
+                note.push_str(" · ");
+            }
+            note.push_str("some Antigravity storage diagnostics unavailable");
+            snapshot.health.status = CollectorStatus::Degraded;
+            snapshot.health.parse_errors += 1;
+        }
+        if self.stats.unsupported > 0
+            && let Some(note) = &mut snapshot.health.message
+        {
+            note.push_str(&format!(
+                " (agy {})",
+                self.version.as_deref().unwrap_or("version unavailable")
+            ));
+        }
         (snapshot, details)
     }
 

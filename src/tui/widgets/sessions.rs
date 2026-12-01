@@ -108,17 +108,22 @@ pub fn render_sessions(
                 SessionState::Idle => theme.dim(),
             };
             let provider_style = Style::default().fg(theme.provider(s.provider));
+            let gap = if s.provider == crate::domain::Provider::Antigravity {
+                "unavailable"
+            } else {
+                "-"
+            };
             let model = s
                 .model
                 .as_ref()
                 .map(|m| m.display.clone())
-                .unwrap_or_else(|| "-".into());
+                .unwrap_or_else(|| gap.into());
             let age = s
                 .last_activity
                 .map(|t| fmt_age(now.signed_duration_since(t).num_seconds()))
-                .unwrap_or_else(|| "-".into());
+                .unwrap_or_else(|| gap.into());
             let tokens = fmt_tokens(s.tokens.total());
-            let effort = s.reasoning_effort.as_deref().unwrap_or("-");
+            let effort = s.reasoning_effort.as_deref().unwrap_or(gap);
             let provider_label = if state == SessionState::Active {
                 let dot = if theme.ascii {
                     "*"
@@ -143,12 +148,12 @@ pub fn render_sessions(
                 let context = s
                     .context_percent()
                     .map(|p| format!("{p:.0}%"))
-                    .unwrap_or_else(|| "-".into());
+                    .unwrap_or_else(|| gap.into());
                 let rate = s
                     .tokens_per_minute
                     .map(|r| fmt_tokens(r as u64))
-                    .unwrap_or_else(|| "-".into());
-                let project = s.project.clone().unwrap_or_else(|| "-".into());
+                    .unwrap_or_else(|| gap.into());
+                let project = s.project.clone().unwrap_or_else(|| gap.into());
                 let state_label = match state {
                     SessionState::Active => "active",
                     SessionState::Recent => "recent",
@@ -174,11 +179,19 @@ pub fn render_sessions(
         })
         .collect();
 
+    let metadata_width = if sessions
+        .iter()
+        .any(|s| s.provider == crate::domain::Provider::Antigravity)
+    {
+        11
+    } else {
+        7
+    };
     let widths: Vec<Constraint> = if narrow {
         vec![
             Constraint::Length(12),
             Constraint::Min(10),
-            Constraint::Length(7),
+            Constraint::Length(metadata_width),
             Constraint::Length(8),
             Constraint::Length(5),
         ]
@@ -186,8 +199,8 @@ pub fn render_sessions(
         vec![
             Constraint::Length(12),
             Constraint::Length(14),
-            Constraint::Length(7),
-            Constraint::Length(7),
+            Constraint::Length(metadata_width),
+            Constraint::Length(metadata_width),
             Constraint::Length(8),
             Constraint::Length(8),
             Constraint::Min(10),

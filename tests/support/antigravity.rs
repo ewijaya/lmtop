@@ -61,7 +61,7 @@ impl Fixture {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("conversations")).unwrap();
         let summaries = Connection::open(dir.path().join("conversation_summaries.db")).unwrap();
-        summaries.execute_batch("CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, workspace_uris TEXT, last_modified_time TEXT, last_user_input_time TEXT)").unwrap();
+        summaries.execute_batch("CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY, parent_conversation_id TEXT, workspace_uris TEXT, last_modified_time TEXT, last_user_input_time TEXT, status TEXT, killed INTEGER, nesting_depth INTEGER)").unwrap();
         Self { dir, summaries }
     }
     pub fn path(&self, id: &str) -> PathBuf {
@@ -73,19 +73,25 @@ impl Fixture {
     pub fn conversation(&self, id: &str, parent: Option<&str>) -> Connection {
         self.summaries
             .execute(
-                "INSERT INTO conversation_summaries VALUES(?1,?2,?3,?4,NULL)",
+                "INSERT INTO conversation_summaries VALUES(?1,?2,?3,?4,NULL,'CASCADE_RUN_STATUS_IDLE',0,?5)",
                 params![
                     id,
                     parent,
                     r#"["file:///private/projects/demo"]"#,
-                    at(0).to_rfc3339()
+                    at(0).to_rfc3339(), u8::from(parent.is_some())
                 ],
             )
             .unwrap();
         let db = Connection::open(self.path(id)).unwrap();
         db.execute_batch(
             "CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB);
-            CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB);",
+            CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB);
+             CREATE TABLE trajectory_meta(trajectory_id TEXT, cascade_id TEXT);",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO trajectory_meta VALUES('synthetic-trajectory',?1)",
+            [id],
         )
         .unwrap();
         db

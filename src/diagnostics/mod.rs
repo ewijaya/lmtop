@@ -61,6 +61,10 @@ pub(crate) struct AntigravityDoctor {
     pub version: Option<String>,
     pub conversations: usize,
     pub subagents: usize,
+    pub run_states: BTreeMap<String, usize>,
+    pub killed: Option<usize>,
+    pub max_depth: Option<u32>,
+    pub trajectories: Option<(u64, u64)>,
     pub skipped: usize,
     pub missing: usize,
     pub models: BTreeMap<String, usize>,
@@ -93,6 +97,33 @@ impl AntigravityDoctor {
                 self.conversations, self.subagents, self.skipped
             ));
             if self.readable {
+                let states = self
+                    .run_states
+                    .iter()
+                    .map(|(state, n)| format!("{state} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let killed = self
+                    .killed
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unavailable".into());
+                let depth = self
+                    .max_depth
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "unavailable".into());
+                out.push_str(&format!(
+                    "  run states:        {} · killed {killed} · max depth {depth}\n",
+                    if states.is_empty() {
+                        "unavailable"
+                    } else {
+                        &states
+                    }
+                ));
+                let links = self
+                    .trajectories
+                    .map(|(linked, total)| format!("{linked}/{total} linked to their conversation"))
+                    .unwrap_or_else(|| "unavailable".into());
+                out.push_str(&format!("  trajectories:      {links}\n"));
                 out.push_str(&format!("  generations:       {} counted in retention · {} response steps without usage\n", self.models.values().sum::<usize>(),self.missing));
                 let models = self
                     .models

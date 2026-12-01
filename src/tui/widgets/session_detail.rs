@@ -124,7 +124,13 @@ pub fn render_session_detail(
                 .reasoning_effort
                 .as_ref()
                 .map(|effort| format!("{effort} effort"))
-                .unwrap_or_else(|| "not reported".into()),
+                .unwrap_or_else(|| {
+                    if session.provider == Provider::Antigravity {
+                        "unavailable".into()
+                    } else {
+                        "not reported".into()
+                    }
+                }),
             theme.text(),
         ),
     ]));
