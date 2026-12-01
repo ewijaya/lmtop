@@ -355,6 +355,21 @@ has no plan quota. A failed refresh keeps the previous readings with
 their capture time and a stale flag. Each bucket has its own trend,
 projection and scoped alerts.
 
+### Passive 429 signal
+
+The newest exhaustion in the last seven days is shown even offline.
+lmtop tails regular `log/cli-YYYYMMDD_HHMMSS.log` files, matching
+`ResourceExhausted, HTTP 429`, `Individual quota reached` and an
+explicit reset duration. The filename dates the local glog timestamp,
+including December-to-January rollover. Ambiguous local times are skipped.
+
+On 2026-11-25 the CLI logged the same exhaustion twice, milliseconds
+apart at 19:44:21 JST, with a reset in 4h35m16s. These give one
+historical event and an approximate reset of 00:19:37 the next day.
+The event has no percentage. Its scope stays “a group” unless exactly
+one fresh, exhausted live group reports the corresponding reset.
+`doctor` reports the seven-day count and the latest hit.
+
 ## Live quota (opt-in, `network_quota = true` / `--live`)
 
 For Codex, live quota is fetched by asking the Codex CLI itself first:

@@ -67,6 +67,9 @@ pub(crate) struct AntigravityDoctor {
     pub unknown: Vec<u64>,
     pub other: Vec<String>,
     pub quota: String,
+    pub log_hits: Option<usize>,
+    pub log_errors: usize,
+    pub last_hit: Option<String>,
 }
 
 impl AntigravityDoctor {
@@ -121,6 +124,18 @@ impl AntigravityDoctor {
         }
         out.push_str("  cache writes:      not reported by agy (counted as 0)\n");
         out.push_str(&format!("  live quota:        {}\n", self.quota));
+        let count = self
+            .log_hits
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "unavailable".into());
+        out.push_str(&format!("  quota 429s (7 d):  {count}"));
+        if self.log_errors > 0 {
+            out.push_str(" (incomplete, log read failed)");
+        }
+        if let Some(hit) = &self.last_hit {
+            out.push_str(&format!(" · {hit}"));
+        }
+        out.push('\n');
     }
 }
 

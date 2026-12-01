@@ -60,6 +60,12 @@ exclusion applies to annotations, implicit context and plugin data.
 SQLite may consult its own WAL and shared-memory sidecars for a
 consistent read.
 
+For passive exhaustion reporting, lmtop tails recent `log/cli-*.log`
+files. It keeps timestamps and reset durations only for individual-quota
+HTTP 429 messages. Info-level authentication lines containing account
+emails are discarded. Raw log text is never retained, printed, persisted
+or included in errors.
+
 ## Opt-in live quota (`network_quota` / `--live`)
 
 Disabled by default. When you enable it, and only then:

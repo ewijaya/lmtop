@@ -1,6 +1,7 @@
 //! Local agy usage. A cursor and a response ledger belong to each
 //! conversation. All events come from model-response steps.
 
+mod logs;
 mod metadata;
 mod process;
 mod quota;
@@ -131,6 +132,19 @@ struct Stamp {
     inode: u64,
 }
 
+impl Stamp {
+    fn same_file(&self, _old: &Self) -> bool {
+        #[cfg(unix)]
+        {
+            self.inode == _old.inode
+        }
+        #[cfg(not(unix))]
+        {
+            true
+        }
+    }
+}
+
 fn stamp(path: &Path) -> std::io::Result<Stamp> {
     let meta = fs::metadata(path)?;
     Ok(Stamp {
@@ -161,11 +175,7 @@ impl Signature {
     }
 
     fn replaced(&self, previous: &Self) -> bool {
-        #[cfg(unix)]
-        if self.db.inode != previous.db.inode {
-            return true;
-        }
-        self.db.size < previous.db.size
+        !self.db.same_file(&previous.db) || self.db.size < previous.db.size
     }
 }
 
@@ -358,6 +368,8 @@ pub struct AntigravityCollector {
     agy: Option<PathBuf>,
     spawner: Box<dyn process::Spawner>,
     live: Option<quota::LiveQuota>,
+    logs: logs::LogTail,
+    log_report: logs::LogReport,
     version: Option<String>,
     files: BTreeMap<String, Conversation>,
     models: Models,
@@ -393,6 +405,8 @@ impl AntigravityCollector {
             agy: process::binary(cfg.agy_path.as_deref()),
             spawner: Box::new(process::Agy),
             version: None,
+            logs: Default::default(),
+            log_report: Default::default(),
             live: cfg.network_quota.then(quota::LiveQuota::default),
             files: BTreeMap::new(),
             models,
@@ -429,6 +443,9 @@ impl AntigravityCollector {
         }
         let s = &self.stats;
         let details = AntigravityDoctor {
+            log_hits: self.log_report.available.then_some(self.log_report.count),
+            log_errors: self.log_report.errors,
+            last_hit: snapshot.quota_exhaustion.as_ref().map(|h| h.label(ctx.now)),
             quota: self.live.as_ref().map_or_else(
                 || format!("unavailable ({})", quota::DISABLED_HINT),
                 |q| q.describe(ctx.now),
@@ -648,6 +665,45 @@ impl AntigravityCollector {
                 }
             } else {
                 snapshot.quota_note = Some(quota::DISABLED_HINT.into());
+            }
+        }
+        if self.enabled
+            && let Some(dir) = &self.dir
+        {
+            self.log_report = self.logs.scan(dir, ctx.now);
+            if self.log_report.errors > 0 {
+                snapshot.health.status = CollectorStatus::Degraded;
+                snapshot.health.parse_errors += self.log_report.errors as u64;
+                let prefix = snapshot
+                    .health
+                    .message
+                    .take()
+                    .map(|s| format!("{s} · "))
+                    .unwrap_or_default();
+                snapshot.health.message = Some(format!(
+                    "{prefix}could not read Antigravity exhaustion logs"
+                ));
+            }
+            if let Some(mut hit) = self.log_report.latest.clone() {
+                // The log names no group. Require a fresh exhaustion reading
+                // for the same reset before attaching a scope.
+                let scopes: BTreeSet<_> = snapshot
+                    .quota_windows
+                    .iter()
+                    .filter(|w| {
+                        !w.is_stale_for(Provider::Antigravity, ctx.now)
+                            && w.used_percent == 100.0
+                            && w.captured_at >= hit.at
+                            && w.resets_at.is_some_and(|t| {
+                                t.timestamp().abs_diff(hit.resets_at.timestamp()) <= 1
+                            })
+                    })
+                    .filter_map(|w| w.scope.as_deref())
+                    .collect();
+                if scopes.len() == 1 {
+                    hit.scope = scopes.first().map(|s| (*s).to_owned());
+                }
+                snapshot.quota_exhaustion = Some(hit);
             }
         }
         snapshot

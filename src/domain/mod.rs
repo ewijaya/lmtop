@@ -10,7 +10,10 @@ mod snapshot;
 mod tokens;
 
 pub use model::{ModelFamily, ModelIdentity, model_effort};
-pub use quota::{Credits, QuotaOutlook, QuotaWindow, QuotaWindowKind, SharedPlan, TrendConfidence};
+pub use quota::{
+    Credits, QuotaExhaustion, QuotaOutlook, QuotaWindow, QuotaWindowKind, SharedPlan,
+    TrendConfidence,
+};
 pub use session::{SessionState, SessionUsage, UnattributedAuxiliary};
 pub use snapshot::{
     Capability, CollectorHealth, CollectorStatus, Freshness, HistorySample, ModelWeekUsage,

@@ -239,6 +239,8 @@ Use `lmtop --provider agy --live` to show the Gemini and Claude & GPT
 quota groups, each with weekly and five-hour windows. Without a live
 reading, quota is unavailable. `doctor` reports discovery, unreadable
 files, counted model IDs, unresolvable enums and quota freshness.
+A logged HTTP 429 also provides a historical hit time and approximate
+reset, including when offline.
 
 ## OpenCode (key 5)
 

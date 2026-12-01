@@ -169,6 +169,7 @@ impl UsageStore {
             week: Some(week),
             quota_windows,
             quota_note: None,
+            quota_exhaustion: None,
             shared_plans: Vec::new(),
             credits,
             history,

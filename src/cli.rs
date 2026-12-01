@@ -244,6 +244,12 @@ fn render_snapshot_text(snapshot: &UsageSnapshot) -> String {
                 out.push_str(&format!("  quota:        {}\n", plan.pointer()));
             }
         }
+        if let Some(hit) = &snap.quota_exhaustion {
+            out.push_str(&format!(
+                "  quota history:    {}\n",
+                hit.label(snapshot.generated_at)
+            ));
+        }
         for w in &snap.quota_windows {
             // The window rolled over since this snapshot was captured; its
             // percentage describes a finished window, not the current one.

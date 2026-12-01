@@ -553,3 +553,89 @@ fn process_timeout_reaps_child_and_uses_home_with_no_stdin() {
             .exists()
     );
 }
+
+#[test]
+fn log_tail_discards_auth_and_collapses_duplicate_reports_without_inventing_quota() {
+    use std::io::Write;
+    let f = Fixture::new();
+    let _db = f.conversation(ROOT, None);
+    let dir = f.dir.path().join("log");
+    fs::create_dir(&dir).unwrap();
+    let when = at(-1).with_timezone(&chrono::Local);
+    let path = dir.join(format!("cli-{}.log", when.format("%Y%m%d_%H%M%S")));
+    let mut file = fs::File::create(&path).unwrap();
+    writeln!(
+        file,
+        "I{} applyAuthResult: email=synthetic@example.invalid",
+        when.format("%m%d %H:%M:%S")
+    )
+    .unwrap();
+    let line = |micro: &str| {
+        format!(
+            "E{}.{micro} caller] transport error (ResourceExhausted, HTTP 429): Individual quota reached. Resets in 4h35m16s.",
+            when.format("%m%d %H:%M:%S")
+        )
+    };
+    writeln!(file, "{}", line("313008")).unwrap();
+    write!(file, "{}", line("315763")).unwrap(); // Still being written.
+    let mut c = collector(&f);
+    let (s, d) = c.scan_for_doctor(&ctx(), true);
+    assert_eq!(d.log_hits, Some(1));
+    let hit = s.quota_exhaustion.as_ref().unwrap();
+    assert_eq!(hit.at, at(-1));
+    assert_eq!(hit.resets_at, at(-1) + chrono::Duration::seconds(16516));
+    assert!(hit.scope.is_none());
+    assert!(s.quota_windows.is_empty());
+    assert!(!s.supports(Capability::ProviderQuota));
+    assert!(
+        !serde_json::to_string(&s)
+            .unwrap()
+            .contains("synthetic@example")
+    );
+    writeln!(file).unwrap();
+    // A tail that looks valid in the middle of an oversized line is not an event.
+    file.write_all(&vec![b'E'; 70 * 1024]).unwrap();
+    writeln!(file, "{}", line("500000")).unwrap();
+    writeln!(
+        file,
+        "E0101 00:00:00.000000 ResourceExhausted, HTTP 429: unrelated limit. Resets in 1s."
+    )
+    .unwrap();
+    assert_eq!(c.scan_for_doctor(&ctx(), true).1.log_hits, Some(1));
+    let old = ScanContext {
+        now: at(8 * 24 * 60),
+        ..ctx()
+    };
+    assert!(c.scan(&old).quota_exhaustion.is_none());
+}
+
+#[test]
+fn log_group_requires_a_unique_fresh_exhaustion_and_matching_reset() {
+    let f = Fixture::new();
+    let _db = f.conversation(ROOT, None);
+    let dir = f.dir.path().join("log");
+    fs::create_dir(&dir).unwrap();
+    let local = at(-1).with_timezone(&chrono::Local);
+    fs::write(dir.join(format!("cli-{}.log",local.format("%Y%m%d_%H%M%S"))),
+        format!("E{}.123000 transport error (ResourceExhausted, HTTP 429): Individual quota reached. Resets in 3h1m.\n",local.format("%m%d %H:%M:%S"))).unwrap();
+    let mut unique = quota_report();
+    unique["command"]["data"]["groups"][0]["buckets"][1]["remaining_fraction"] = 0.into();
+    let mut ambiguous = unique.clone();
+    ambiguous["command"]["data"]["groups"][1]["buckets"][1] =
+        unique["command"]["data"]["groups"][0]["buckets"][1].clone();
+    let (mut c, _) = live(&f, vec![reply(0, unique, 0), reply(0, ambiguous, 5)]);
+    assert_eq!(
+        c.scan(&ctx()).quota_exhaustion.unwrap().scope.as_deref(),
+        Some("Gemini")
+    );
+    assert!(
+        c.scan(&ScanContext {
+            now: at(5),
+            ..ctx()
+        })
+        .quota_exhaustion
+        .unwrap()
+        .scope
+        .is_none()
+    );
+}

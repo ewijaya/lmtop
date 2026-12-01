@@ -159,6 +159,7 @@ pub fn render_provider_panel(
     if matches!(provider, Provider::OpenCode | Provider::Antigravity)
         && snap.week.is_none()
         && snap.quota_windows.is_empty()
+        && snap.quota_exhaustion.is_none()
     {
         let message = snap.health.message.as_deref().unwrap_or("no database data");
         frame.render_widget(
@@ -341,6 +342,10 @@ pub fn render_provider_panel(
             Span::styled(format!("{:<12}", "Quota"), theme.text()),
             Span::styled(format!("unavailable ({reason})"), theme.dim()),
         ]));
+    }
+
+    if let Some(hit) = &snap.quota_exhaustion {
+        lines.push(Line::from(Span::styled(hit.label(now), theme.dim())));
     }
 
     // Credits.

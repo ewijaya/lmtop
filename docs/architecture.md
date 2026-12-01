@@ -108,6 +108,8 @@ Each collector owns:
   Successive provider fractions feed the existing burn estimator per
   group and bucket. Failed probes retain stale windows and suppress
   projections and alerts. Offline collection bypasses the subprocess.
+  A separate, incremental log tail retains seven days of exhaustion
+  timestamps. A passive hit can never create a quota window.
 - **Plan pointers** (OpenCode) — normalized links to Codex or Claude
   quota panels. The pointer does not add capabilities, quota readings,
   or token events to either provider.

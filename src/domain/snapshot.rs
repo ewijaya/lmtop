@@ -168,6 +168,8 @@ pub struct ProviderSnapshot {
     /// Explanation when a quota source is unavailable or its last refresh failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quota_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_exhaustion: Option<super::QuotaExhaustion>,
     /// Panels that may report plan quota for this provider's upstreams.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_plans: Vec<SharedPlan>,
@@ -190,6 +192,7 @@ impl ProviderSnapshot {
             week: None,
             quota_windows: Vec::new(),
             quota_note: None,
+            quota_exhaustion: None,
             shared_plans: Vec::new(),
             credits: None,
             history: Vec::new(),

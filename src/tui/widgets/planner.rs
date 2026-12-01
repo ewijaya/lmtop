@@ -367,6 +367,10 @@ pub fn render_planner(
         lines.push(Line::default());
     }
 
+    if let Some(hit) = &snap.quota_exhaustion {
+        lines.push(Line::from(Span::styled(hit.label(now), theme.dim())));
+    }
+
     // Calendar-week pacing: observed tokens only, and said so. Never a
     // quota estimate — providers weight tokens in unpublished ways.
     if let Some(week) = &snap.week {

@@ -470,6 +470,11 @@ quota)"**. It does not show 0 % or 100 %.
 E1125 19:44:21.313008 … transport error (ResourceExhausted, HTTP 429): Individual quota reached. … Resets in 4h35m16s.
 ```
 
+On 1.5.21 the two entries at 19:44:21.313008 and 19:44:21.315763
+on 2026-11-25 describe the same 4h35m16s reset. Coalesce hits with
+identical event and reset times at whole-second resolution. Dates in
+`cli-YYYYMMDD_HHMMSS.log` and the glog prefixes use local time.
+
 Tail only the newest `log/cli-*.log` files modified in the last 7 days.
 Keep only lines matching `ResourceExhausted, HTTP 429` and extract the
 timestamp and `Resets in <dur>`. Show *"quota reached at 19:44,
@@ -718,8 +723,7 @@ Gate: `cargo test && cargo clippy --all-targets && cargo fmt --check`.
   default" promise. Show the `--live` hint in the panel instead.*
 - **Q3 (resolved).** Label by verified served ID. This Argon request
   produced one Carbon step. Neither model field identified Argon.
-- **Q4.** Ship the P2 429 log signal in 0.5.x or defer?
-  *Recommendation: defer until M1–M4 are stable.*
+- **Q4 (resolved).** Shipped in 0.5.3 after M1–M4 passed their gates.
 - **Q5.** `agy /credits` (AI credits balance) as `Credits`?
   *Recommendation: defer. Check its JSON shape first; it is a balance,
   not a plan window, which fits the existing `Credits` type.*

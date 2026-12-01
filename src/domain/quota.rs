@@ -240,6 +240,39 @@ impl QuotaWindow {
     }
 }
 
+/// A historical provider exhaustion message. It carries no quota percentage.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuotaExhaustion {
+    pub at: DateTime<Utc>,
+    pub resets_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+impl QuotaExhaustion {
+    pub fn label(&self, now: DateTime<Utc>) -> String {
+        let group = self.scope.as_deref().unwrap_or("a group");
+        let verb = if self.resets_at <= now {
+            "reset"
+        } else {
+            "resets"
+        };
+        let countdown = if self.resets_at > now {
+            let minutes = (self.resets_at - now).num_minutes();
+            format!(" (~{}h{:02}m)", minutes / 60, minutes % 60)
+        } else {
+            String::new()
+        };
+        format!(
+            "stale · {group} reached quota {} · {verb} ≈ {}{countdown} (from agy log)",
+            self.at.with_timezone(&chrono::Local).format("%m-%d %H:%M"),
+            self.resets_at
+                .with_timezone(&chrono::Local)
+                .format("%m-%d %H:%M")
+        )
+    }
+}
+
 /// Provider-reported credit balance (e.g. Codex flex credits).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Credits {
