@@ -13,6 +13,7 @@ anything else.
 | Claude Code quota cache (`~/.claude.json` → `cachedUsageUtilization` only) | quota percentages, reset times, model-scoped limit percentages, fetch time | every other key in the file — account ids, OAuth metadata, machine ids, feature flags |
 | Codex state database (`~/.codex/state_N.sqlite`, `threads` table, read-only) | thread id, timestamps, working-directory basename, model id, cumulative token total | thread titles, first user messages, previews, git metadata, every other column and table |
 | OpenCode SQLite database (`opencode.db`, read-only) | session/message IDs and timestamps, working-directory basename, model and upstream IDs, effort, token counters, schema version, auth classification for plan pointers | message bodies, parts, titles, diffs, cost, credential values |
+| Antigravity CLI SQLite databases | Response-step timestamps, IDs, token counts, session relationships, workspace basename and model metadata | Step content, conversation text, full-text indexes and credentials |
 | Custom provider source (only if you configure one) | the JSON you point it at | — |
 
 Session files are parsed line by line for the specific metadata fields
@@ -35,10 +36,40 @@ classification fields `$.type` and `$.methodID`. The raw credential
 value, API keys, and access and refresh tokens are never selected.
 OpenCode does not make network calls for this feature.
 
+### Antigravity CLI
+
+lmtop opens the summaries and UUID-named conversation databases
+read-only with a 100 ms busy timeout. It filters `steps` by `step_type`
+and selects only `idx` and `metadata`. The wire reader skips unrelated
+fields. `step_payload` contains prompts, responses and tool I/O and is
+never selected. The summary query reads IDs, workspace URIs and
+timestamps. It never selects `title`, `preview` or `raw_summary`.
+Only the project basename reaches a session.
+
+**The generation blob contains the full prompt, tools and messages.**
+For a previously unseen model enum, lmtop reads at most one such blob
+per run, by primary key. It checks the response ID and enum at
+`1.4.7` and `1.4.1`, reads the served model at `1.19` and, when present,
+the context window and requested model at `3.6` and `3.28`. The rest
+is skipped by length and the borrowed blob is dropped immediately.
+A failed match leaves the enum unresolved.
+
+lmtop never opens `antigravity-oauth-token`, `mcp_oauth_tokens.json`,
+Antigravity's `history.jsonl`, `brain/`, or the FTS tables. The same
+exclusion applies to annotations, implicit context and plugin data.
+SQLite may consult its own WAL and shared-memory sidecars for a
+consistent read.
+
 ## Opt-in live quota (`network_quota` / `--live`)
 
 Disabled by default. When you enable it, and only then:
 
+- For Antigravity, lmtop runs `agy -p /usage --output-format json` with
+  inherited environment, null stdin and the home directory as its working
+  directory. It reads quota metadata from stdout and discards stderr.
+  The child handles Google authentication and writes a log in its own log
+  directory. lmtop sends no direct Google request and handles no Google
+  credential. The child is killed and reaped on timeout (20 seconds).
 - For Codex, lmtop first spawns a short-lived `codex app-server`
   subprocess and asks it for rate limits over JSON-RPC. The CLI
   authenticates itself with its own stored credentials — lmtop reads no
@@ -71,8 +102,8 @@ Disabled by default. When you enable it, and only then:
 - **No credential modification.** Codex and Claude authentication files
   are never written to.
 - **No network calls by default.** Without `network_quota`/`--live`, zero
-  network requests are made. With it, the only requests are the two usage
-  GETs above. `--offline` guarantees nothing touches the network.
+  network requests are made. Live collection uses the CLI commands and
+  provider usage endpoints listed above. `--offline` guarantees nothing touches the network.
 - **No API keys.** Core functionality never asks for one.
 - **No telemetry.** Nothing leaves your machine.
 - **No transcript copies.** Raw session files are never copied into any

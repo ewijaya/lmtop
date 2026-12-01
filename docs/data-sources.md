@@ -1,7 +1,8 @@
 # Data sources
 
 Codex CLI 0.x rollouts and Claude Code 2.1.x were checked against live
-installations on 2026-07-17; OpenCode v2.3.2 was checked on 2026-11-20.
+installations on 2026-07-17. OpenCode v2.3.2 was checked on 2026-11-20
+and Antigravity CLI 1.5.21 on 2026-12-01.
 Field lists show only what the collectors consume. Conversation content
 is never returned to the collectors as parsed data (see `docs/privacy.md`).
 
@@ -286,6 +287,74 @@ rows confirmed 1532 = `gemini-4-neon`, 1402 = `claude-opus-5-5-high`
 and 1404 = `claude-sonnet-5-5-medium`. The step reference at `20.3`
 located each matching generation, including nonzero generation indices.
 
+### Local conversation data
+
+On Linux the default directory is `~/.gemini/antigravity-cli`.
+`providers.antigravity.data_dir` overrides it. The same home-relative
+layout is used on macOS and Windows, where it remains unverified.
+
+| Source | Fields consumed | Use |
+|---|---|---|
+| `conversation_summaries.db`, `conversation_summaries` | `conversation_id`, `parent_conversation_id`, `workspace_uris`, `last_modified_time`, `last_user_input_time` | Root session, first file URI's basename, retention cutoff and fallback activity time |
+| `conversations/<uuid>.db`, `steps` | `idx`, `metadata` where `step_type = 15` | Timestamped response accounting |
+| Same database, `gen_metadata` | `data` for one `idx` on first encounter with an unrecognized enum | Verify response and model identity, extract served ID, optional request effort and context window |
+
+The collector opens SQLite read-only with a 100 ms busy timeout. The
+database and WAL modification times and sizes gate incremental reads.
+When steps grow, the collector revisits the last response or the first
+pending response. Compaction replays rows against the conversation's
+response-ID ledger. Each category contributes only its positive delta.
+An unreadable file or unrecognized wire layout appears in collector
+health and `doctor`. Other readable conversations still contribute.
+Responses older than the retention horizon age out of the ledger.
+
+| Step metadata path | Wire value | Accounting |
+|---|---|---|
+| `1.1`, `1.2` | seconds, nanoseconds | UTC event time |
+| `9.1`, `9.7` | enum, opaque response ID | Model and deduplication |
+| `9.2` | input | Uncached input |
+| `9.5` | cache read | Cached input, zero when absent |
+| `9.3` | output | Includes thinking |
+| `9.9`, `9.10` | thinking, visible output | Thinking is an informational subset of output |
+| `9.6` | upstream enum | 24 = Google, 26 = Anthropic. Other values keep their number |
+| `20.3` | generation index | Omitted zero inside a present reference identifies row 0 |
+
+A turn contributes `9.2 + 9.5 + 9.3` to the total. Cache writes are
+unreported and contribute zero. Unknown varint counters in fields 2–20
+are retained as `agy_field_<n>` outside the total. Child conversations
+roll up to their root. The latest counted response supplies the session
+model, upstream and context input. Claude Opus and Sonnet turns inside
+Antigravity stay on the Google plan.
+
+A model lookup checks the generation's `1.4.7` response ID and `1.4.1`
+enum before accepting `1.19` as the served model. `3.6` gives the
+context window when present. The verified ID and available window are
+cached by enum. Request effort from `3.28` belongs only to that
+response. Subsequent responses can still report effort via a suffix in
+the served ID. Missing effort or context window stays unavailable.
+Unresolved enums appear as `agy-model-<n>`. The collector never scans
+generation blobs to fill gaps. The missing-usage diagnostic covers
+response steps only.
+
+### Antigravity plan quota
+
+The optional probe runs `agy -p /usage --output-format json` at most
+once per 300 seconds in a running collector. Each tested probe reported
+zero turns and zero tokens. Each `line` or `snapshot` invocation starts
+a new collector. The CLI authenticates itself and writes its own log.
+
+The group and bucket names in `command.data.groups[].buckets[]`
+identify weekly and five-hour windows. Gemini tiers share the Gemini
+group. Claude and GPT share a second group. Unknown groups and window
+names remain visible. The JSON snapshot expresses the provider's
+`remaining_fraction` as `used_percent = (1 − remaining_fraction) × 100`.
+The dedicated view truncates remaining percentages to whole numbers to
+match the CLI text command. It shows the epoch reset sentinel as
+“no reset pending” for an untouched bucket. API-key sign-in (exit 2)
+has no plan quota. A failed refresh keeps the previous readings with
+their capture time and a stale flag. Each bucket has its own trend,
+projection and scoped alerts.
+
 ## Live quota (opt-in, `network_quota = true` / `--live`)
 
 For Codex, live quota is fetched by asking the Codex CLI itself first:
@@ -342,8 +411,7 @@ marker, burn/exhaustion projections are suppressed entirely when the
 newest quota sample is older than 30 minutes rather than extrapolating
 stale trends, and a window whose reported reset time has already passed
 is rendered as *stale* (the percentage describes a finished window, not
-the current one). Enabling the live collector removes the staleness at
-the cost of two authenticated GETs per refresh interval.
+the current one). Successful live probes refresh quota independently of local token activity.
 
 ## Schema drift
 

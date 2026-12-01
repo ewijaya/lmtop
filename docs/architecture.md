@@ -1,7 +1,7 @@
 # Architecture
 
 `lmtop` is a local-first terminal dashboard that monitors Codex CLI,
-Claude Code, and OpenCode usage. The design has one central rule: **provider collection is
+Claude Code, OpenCode and Antigravity CLI usage. The design has one central rule: **provider collection is
 completely separate from rendering.** The UI depends only on normalized
 domain types; nothing outside a collector ever sees a provider schema.
 
@@ -25,9 +25,9 @@ domain types; nothing outside a collector ever sees a provider schema.
 
 Normalized types shared by every layer:
 
-- `Provider` — Codex, Claude, OpenCode, or a configured custom provider.
+- `Provider` — Codex, Claude, OpenCode, Antigravity, or a configured custom provider.
 - `ModelIdentity` — raw model id (always preserved) + normalized display
-  name + `ModelFamily` (Fable, Opus, Sonnet, Haiku, GPT, Other). Unknown and
+  name + `ModelFamily` (Fable, Opus, Sonnet, Haiku, GPT, Neon, Carbon, Hydrogen, Argon, Gemini and Other). Unknown and
   future models are grouped under `Other`, never dropped.
 - `TokenCounts` — input, cached input, cache-creation input, output,
   reasoning, plus a map of unknown categories kept for forward
@@ -35,7 +35,7 @@ Normalized types shared by every layer:
   (`total = input + cached_input + cache_creation + output + unattributed`); reasoning is
   an informational subset of output.
 - `SessionUsage` — per-session usage metadata (never prompt bodies),
-  including OpenCode's latest counted upstream when known.
+  including the latest counted upstream for OpenCode and Antigravity.
 - `WeekAggregate` — calendar-week totals with a per-model breakdown.
 - `QuotaWindow` / `QuotaWindowKind` — provider-reported rolling quota
   windows, classified by duration (~300 min → five-hour, ~10 080 min →
@@ -64,6 +64,7 @@ Built-in and configured custom collectors implement one trait:
 pub trait Collector: Send {
     fn provider(&self) -> Provider;
     fn scan(&mut self, ctx: &ScanContext) -> ProviderSnapshot;
+    fn next_poll_at(&self) -> Option<DateTime<Utc>> { None }
 }
 ```
 
@@ -95,6 +96,18 @@ Each collector owns:
   rebuilding unchanged usage. A separate reconciliation pass checks
   lifetime message totals and excluded upstreams for recently updated
   sessions; only safe residuals become events.
+- **Antigravity response accounting** — each conversation has a DB/WAL
+  change check, step cursor and response-ID ledger. A bounded wire-format
+  reader extracts usage from model-response steps. Unseen enums receive
+  one verified generation lookup. Child conversations resolve through
+  the summaries database to a root before entering the shared usage
+  store. The latest counted response owns the session metadata.
+- **Antigravity quota** — an opt-in subprocess on the collector's
+  blocking task returns scoped windows. The scheduler wakes for the
+  five-minute probe even with a longer filesystem refresh interval.
+  Successive provider fractions feed the existing burn estimator per
+  group and bucket. Failed probes retain stale windows and suppress
+  projections and alerts. Offline collection bypasses the subprocess.
 - **Plan pointers** (OpenCode) — normalized links to Codex or Claude
   quota panels. The pointer does not add capabilities, quota readings,
   or token events to either provider.
@@ -148,7 +161,7 @@ TUI thread (synchronous) ◄─────┘
 The live rate chart is reconstructed from retained event timestamps.
 Optional `persist.rs` history stores only minute buckets and quota samples
 as JSONL; it does not copy transcripts or agent databases. `rusqlite` is
-used for read-only access to Codex and OpenCode's own databases, not as a
+used for read-only access to the agent products' own databases, not as a
 storage engine for lmtop.
 
 Filesystem watching (`notify`) was also left out deliberately: interval

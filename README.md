@@ -6,7 +6,7 @@ subscription capacity.**
 lmtop ("language-model top", lowercase like `top`, `htop`, and `btop`) is a
 Rust/Ratatui terminal dashboard for monitoring usage, rate limits, rolling
 quota windows, reset times, burn velocity, and projected exhaustion across
-AI coding agents including OpenAI Codex, Claude Code, and OpenCode. It is designed
+AI coding agents including OpenAI Codex, Claude Code, OpenCode and Antigravity CLI. It is designed
 especially for users on flat-rate subscription plans rather than API-only
 billing.
 
@@ -60,17 +60,17 @@ never labeled as one.
 
 ## Supported providers and capabilities
 
-| Capability | Codex | Claude Code | OpenCode |
-|---|---|---|---|
-| local_token_usage | ✅ | ✅ | ✅ (read-only SQLite) |
-| active_session | ✅ | ✅ | ✅ |
-| calendar_week_aggregation | ✅ | ✅ | ✅ |
-| model_breakdown | ✅ | ✅ | ✅ |
-| provider_quota | ✅ (local rate-limit snapshots, or live with `--live`) | ✅ (Claude Code's local quota cache, or live with `--live`) | ❌ (shared-plan pointer only) |
-| credits | ✅ (when reported; always with `--live`) | ❌ | ❌ |
-| reset_times | ✅ | ✅ | ❌ |
-| model-scoped limits | ❌ (not reported) | ✅ (e.g. a per-model weekly cap) | ❌ |
-| history | ✅ | ✅ | ✅ |
+| Capability | Codex | Claude Code | OpenCode | Antigravity CLI |
+|---|---|---|---| --- |
+| local_token_usage | ✅ | ✅ | ✅ (read-only SQLite) | ✅ (response steps in local SQLite) |
+| active_session | ✅ | ✅ | ✅ | ✅ |
+| calendar_week_aggregation | ✅ | ✅ | ✅ | ✅ |
+| model_breakdown | ✅ | ✅ | ✅ | ✅ |
+| provider_quota | ✅ (local rate-limit snapshots, or live with `--live`) | ✅ (Claude Code's local quota cache, or live with `--live`) | ❌ (shared-plan pointer only) | ✅ (opt-in `agy /usage`) |
+| credits | ✅ (when reported; always with `--live`) | ❌ | ❌ | ❌ |
+| reset_times | ✅ | ✅ | ❌ | ✅ (live quota) |
+| model-scoped limits | ❌ (not reported) | ✅ (e.g. a per-model weekly cap) | ❌ | ✅ (Gemini and Claude & GPT groups) |
+| history | ✅ | ✅ | ✅ | ✅ |
 
 Unavailable capabilities are shown as *unavailable*, never invented. See
 `docs/data-sources.md` for exactly where each number comes from and
@@ -156,6 +156,7 @@ lmtop --live              # + live quota from the providers (opt-in network)
 lmtop --provider codex    # Codex only
 lmtop --provider claude   # Claude only
 lmtop --provider opencode # OpenCode only
+lmtop --provider agy      # Antigravity CLI only
 lmtop --offline           # never touch the network
 lmtop --refresh 5         # rescan every 5 seconds
 lmtop --ascii             # ASCII bars/charts
@@ -169,8 +170,9 @@ lmtop --version
 ### Status-bar embedding (`lmtop line`)
 
 `lmtop line` prints a single colored line and exits. For Codex and Claude,
-it shows quota windows and the worst outlook marker. OpenCode shows
-observed calendar-week tokens when available:
+it shows quota windows and the worst outlook marker. OpenCode and Antigravity show observed calendar-week tokens when available.
+With live quota, the Antigravity segment also identifies the tightest
+Gemini window and its used percentage.
 
 ```text
 Codex wk 42% · Claude 5h 26% wk 13% wk·Fable 19% · OpenCode wk 2.86M tok
@@ -192,7 +194,8 @@ with the access token each CLI already stores locally. That keeps the
 dashboard in sync with what `claude` `/usage` and the Codex banner report,
 including Codex credits. The token is read for the request header and
 nothing else — never logged, stored, or sent elsewhere (`docs/privacy.md`
-has the exact contract). `--offline` always wins over `--live`.
+has the exact contract). Antigravity uses the CLI itself for quota and
+authentication. `--offline` always wins over `--live`.
 
 ## Keyboard shortcuts
 
@@ -202,6 +205,7 @@ has the exact contract). `--offline` always wins over `--live`.
 3        Combined view           o / O  Cycle / reverse session sort
 4        Planner view            /      Filter sessions (Esc clears)
 5        OpenCode view
+6        Antigravity view
 s        Focus sessions          v      Rate ⇄ quota timeline chart
 m        Focus model breakdown   ←/→    Pan chart back through history
 w        Focus weekly usage      +/-    Zoom chart window
@@ -217,9 +221,24 @@ scroll to move through sessions or pan the chart.
 
 The sessions table shows an **Effort** column for the latest Codex rollout
 turn or OpenCode message with a recognized setting. Press Enter on a
-session to see details, including the latest counted upstream in OpenCode.
+session to see details, including the latest counted upstream in
+OpenCode and Antigravity. Antigravity effort appears when the latest
+counted response identifies it.
 Missing effort is shown as `-` / "not reported"; Claude and Codex
 SQLite-only sessions do not report it in lmtop.
+
+## Antigravity CLI (key 6)
+
+Antigravity conversations contribute observed tokens to sessions, the
+calendar week, model breakdown and rate history. Child conversations roll
+into their parent. The model row follows the served ID. In a verified
+Orchestrator (Argon) turn, the served model was Carbon. Claude turns
+inside `agy` stay under Antigravity and draw on Google's plan.
+
+Use `lmtop --provider agy --live` to show the Gemini and Claude & GPT
+quota groups, each with weekly and five-hour windows. Without a live
+reading, quota is unavailable. `doctor` reports discovery, unreadable
+files, counted model IDs, unresolvable enums and quota freshness.
 
 ## OpenCode (key 5)
 
@@ -342,7 +361,9 @@ Honesty section — read this before trusting any number:
 ## Privacy
 
 Local-first: no network calls by default, no telemetry, and no prompt
-content selected. OpenCode's plan pointer reads only non-secret auth
+content stored or displayed. Antigravity reads a prompt-bearing generation
+blob only for an unseen model enum, extracts its identity metadata, and
+immediately drops the blob. OpenCode's plan pointer reads only non-secret auth
 classification metadata, never credential values. The opt-in `--live`
 quota fetch for Codex or Claude may use the CLI's stored access token
 solely to call that provider's own usage endpoint. See `docs/privacy.md`.

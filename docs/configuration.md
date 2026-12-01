@@ -161,6 +161,22 @@ OpenCode has no `network_quota` option. A shared-plan pointer uses local
 auth classification only; `--live` refreshes the referenced Codex or
 Claude quota panel when that collector is enabled.
 
+## Antigravity
+
+`[providers.antigravity]` defaults to enabled. `data_dir` overrides
+`~/.gemini/antigravity-cli`. The value points at the directory containing
+`conversations/` and `conversation_summaries.db`. Key `6` opens the
+dedicated view. The combined view omits an absent installation.
+
+Set `network_quota = true` or pass `--live` to fetch plan quota.
+`--offline` (or `ui.offline = true`) overrides both settings.
+`agy_path` takes precedence over `agy` on `PATH` and the fallback in
+`~/.local/bin/`. Both configured paths accept a leading `~/`.
+Each running collector polls every five minutes with a 20-second
+timeout. An API-key account still reports locally observed tokens.
+Its plan quota is unavailable. A normal `doctor` can ask for the CLI
+version locally. Offline doctor skips that command too.
+
 ## Custom provider
 
 `[providers.custom]` wires in any provider lmtop has no built-in collector
@@ -197,7 +213,7 @@ providers. Capabilities are inferred from which fields you provide.
 Flags override the config file:
 
 ```text
---provider codex|claude|opencode|custom  monitor one provider only
+--provider codex|claude|opencode|antigravity|custom  monitor one provider only
 --offline                        disable all network access
 --live                           network_quota = true for all enabled providers
 --refresh <secs>                 collector refresh interval
@@ -219,5 +235,6 @@ lmtop doctor          discovery, parse health, capabilities
 `lmtop line` is built for embedding: tmux `status-right`, starship custom
 commands, waybar `custom` modules, or a Claude Code statusline. Colors are
 emitted only when stdout is a terminal (force with `--color`).
-When an OpenCode database is available, its segment shows observed
-calendar-week tokens, not a quota percentage.
+OpenCode and Antigravity each show observed calendar-week tokens when
+available. With live quota, Antigravity also shows the tightest Gemini
+window and its used percentage. `--provider agy` selects Antigravity.
