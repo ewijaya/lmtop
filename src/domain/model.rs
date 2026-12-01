@@ -11,6 +11,11 @@ pub enum ModelFamily {
     ClaudeOpus,
     ClaudeSonnet,
     ClaudeHaiku,
+    GeminiNeon,
+    GeminiCarbon,
+    GeminiHydrogen,
+    GeminiArgon,
+    Gemini,
     Gpt,
     Other,
 }
@@ -22,6 +27,11 @@ impl ModelFamily {
             ModelFamily::ClaudeOpus => "Opus",
             ModelFamily::ClaudeSonnet => "Sonnet",
             ModelFamily::ClaudeHaiku => "Haiku",
+            ModelFamily::GeminiNeon => "Neon",
+            ModelFamily::GeminiCarbon => "Carbon",
+            ModelFamily::GeminiHydrogen => "Hydrogen",
+            ModelFamily::GeminiArgon => "Argon",
+            ModelFamily::Gemini => "Gemini",
             ModelFamily::Gpt => "GPT",
             ModelFamily::Other => "Other",
         }
@@ -48,6 +58,8 @@ impl ModelIdentity {
         let lower = raw.to_ascii_lowercase();
         let (family, display) = if let Some(rest) = lower.strip_prefix("claude-") {
             classify_claude(rest)
+        } else if lower.starts_with("gemini-") {
+            classify_gemini(&lower)
         } else if lower.starts_with("gpt-")
             || lower.starts_with("o1")
             || lower.starts_with("o3")
@@ -72,6 +84,44 @@ impl ModelIdentity {
             family,
         }
     }
+}
+
+/// Effort explicitly present in a routed model identifier.
+pub fn model_effort(id: &str) -> Option<&str> {
+    id.rsplit_once('-')
+        .map(|(_, suffix)| suffix)
+        .filter(|s| matches!(*s, "low" | "medium" | "high" | "xhigh" | "max"))
+}
+
+fn classify_gemini(id: &str) -> (ModelFamily, String) {
+    let id = model_effort(id)
+        .and_then(|_| id.rsplit_once('-'))
+        .map_or(id, |(stem, _)| stem);
+    let id = id.strip_suffix("-tiered").unwrap_or(id);
+    let family = if id.contains("neon") {
+        ModelFamily::GeminiNeon
+    } else if id.contains("carbon") || id == "gemini-pro-orchestrator" {
+        ModelFamily::GeminiCarbon
+    } else if id.contains("hydrogen") {
+        ModelFamily::GeminiHydrogen
+    } else if id.contains("argon") {
+        ModelFamily::GeminiArgon
+    } else {
+        ModelFamily::Gemini
+    };
+    let name = if family == ModelFamily::Gemini {
+        id.to_owned()
+    } else if id.contains("orchestrator") {
+        format!("{} (Orchestrator)", family.label())
+    } else if let Some(version) = id.split('-').nth(1).filter(|s| {
+        s.starts_with(|c: char| c.is_ascii_digit())
+            && s.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    }) {
+        format!("{} {version}", family.label())
+    } else {
+        id.to_owned()
+    };
+    (family, name)
 }
 
 fn classify_claude(rest: &str) -> (ModelFamily, String) {
@@ -115,6 +165,58 @@ fn claude_display(family_label: &str, rest: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gemini_families_preserve_raw_ids_and_explicit_effort() {
+        use ModelFamily::*;
+        for (id, family, display, effort) in [
+            ("gemini-4-neon", GeminiNeon, "Neon 4", None),
+            ("gemini-4-neon-high", GeminiNeon, "Neon 4", Some("high")),
+            (
+                "gemini-4-hydrogen-tiered-xhigh",
+                GeminiHydrogen,
+                "Hydrogen 4",
+                Some("xhigh"),
+            ),
+            ("gemini-4-carbon-low", GeminiCarbon, "Carbon 4", Some("low")),
+            (
+                "gemini-pro-orchestrator",
+                GeminiCarbon,
+                "Carbon (Orchestrator)",
+                None,
+            ),
+            (
+                "gemini-pro-orchestrator-argon",
+                GeminiArgon,
+                "Argon (Orchestrator)",
+                None,
+            ),
+            (
+                "gemini-pro-orchestrator-neon",
+                GeminiNeon,
+                "Neon (Orchestrator)",
+                None,
+            ),
+            (
+                "gemini-3.5-flash-lite",
+                Gemini,
+                "gemini-3.5-flash-lite",
+                None,
+            ),
+            ("claude-opus-5-5-high", ClaudeOpus, "Opus 5.5", Some("high")),
+        ] {
+            let model = ModelIdentity::normalize(id);
+            assert_eq!(
+                (
+                    model.raw.as_str(),
+                    model.family,
+                    model.display.as_str(),
+                    model_effort(id)
+                ),
+                (id, family, display, effort)
+            );
+        }
+    }
 
     #[test]
     fn normalizes_fable() {

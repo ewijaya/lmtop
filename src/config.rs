@@ -22,6 +22,7 @@ pub struct ProvidersConfig {
     pub codex: ProviderConfig,
     pub claude: ProviderConfig,
     pub opencode: OpenCodeConfig,
+    pub antigravity: AntigravityConfig,
     /// A user-defined provider fed by an external JSON source; see
     /// `docs/configuration.md` for the schema.
     pub custom: CustomProviderConfig,
@@ -43,6 +44,26 @@ impl Default for OpenCodeConfig {
             enabled: true,
             db_path: None,
             skip_upstreams: vec!["claude-agent".into()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AntigravityConfig {
+    pub enabled: bool,
+    pub data_dir: Option<PathBuf>,
+    pub agy_path: Option<PathBuf>,
+    pub network_quota: bool,
+}
+
+impl Default for AntigravityConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            data_dir: None,
+            agy_path: None,
+            network_quota: false,
         }
     }
 }

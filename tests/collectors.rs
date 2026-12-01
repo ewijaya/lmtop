@@ -669,3 +669,48 @@ fn current_session_tokens_track_active_sessions_only() {
     let snap = codex("codex/basic/sessions").scan(&near);
     assert_eq!(snap.current_session_tokens.total(), 3700);
 }
+
+#[path = "support/antigravity.rs"]
+mod agy_fixture;
+
+#[test]
+fn antigravity_week_history_sessions_and_model_mix() {
+    use agy_fixture::{CHILD, Fixture, ROOT, at, encode_usage, insert, step};
+    let f = Fixture::new();
+    for (id, model, rid, minute, input, output) in [
+        (ROOT, 1532, "older", -5, 20, 30),
+        (CHILD, 1404, "newer", -1, 40, 50),
+    ] {
+        let db = f.conversation(id, None);
+        let u = encode_usage(rid, &[(1, model), (2, input), (3, output)]);
+        insert(&db, 1, 15, &step(minute, &u, 0));
+    }
+    let cfg = lmtop::config::AntigravityConfig {
+        data_dir: Some(f.dir.path().into()),
+        ..Default::default()
+    };
+    let s = lmtop::collectors::antigravity::AntigravityCollector::from_config(&cfg).scan(&ctx());
+    assert_eq!(s.health.status, CollectorStatus::Ok);
+    assert_eq!(
+        s.sessions.iter().map(|s| &*s.id).collect::<Vec<_>>(),
+        [CHILD, ROOT]
+    );
+    let week = s.week.unwrap();
+    assert_eq!(week.tokens.total(), 140);
+    assert_eq!(
+        week.by_model["gemini-4-neon"].model.family,
+        ModelFamily::GeminiNeon
+    );
+    assert_eq!(
+        week.by_model["claude-sonnet-5-5-medium"].model.family,
+        ModelFamily::ClaudeSonnet
+    );
+    assert_eq!(
+        s.history
+            .iter()
+            .find(|b| b.at == at(-1))
+            .unwrap()
+            .output_tokens,
+        50
+    );
+}

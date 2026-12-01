@@ -266,6 +266,26 @@ which plan paid for an individual turn. No quota percentages or session
 tokens are moved between providers. `--live` refreshes the plan's own
 Codex or Claude panel, not OpenCode.
 
+## Antigravity CLI
+
+Verified on Linux with `agy` **1.5.21** on 2026-12-01. Each row below
+is one fresh `agy -p "reply ok" --model … --output-format json` turn.
+The CLI and an independent wire decode of the new step agreed exactly.
+
+| Requested model | Step enum | Served ID (`1.19`) | Input (2) | Output (3) | Thinking (9) | Cache read (5) |
+|---|---:|---|---:|---:|---:|---:|
+| `gemini-4-neon-low` | 1534 | `gemini-4-neon` | 15,120 | 18 | 16 | 0 |
+| `gemini-4-carbon-low` | 1438 | `gemini-4-carbon` | 15,105 | 5 | 0 | 0 |
+| `gemini-4-hydrogen-low` | 1527 | `gemini-4-hydrogen` | 15,813 | 20 | 18 | 0 |
+| `gemini-pro-orchestrator-argon` | 1427 | `gemini-4-carbon` | 16,065 | 129 | 124 | 0 |
+
+The last turn recorded `gemini-4-carbon-high` as its request ID
+(`3.28`). Both model fields identify Carbon. A served Argon ID and a
+multi-generation planner/executor handoff remain unverified. Historical
+rows confirmed 1532 = `gemini-4-neon`, 1402 = `claude-opus-5-5-high`
+and 1404 = `claude-sonnet-5-5-medium`. The step reference at `20.3`
+located each matching generation, including nonzero generation indices.
+
 ## Live quota (opt-in, `network_quota = true` / `--live`)
 
 For Codex, live quota is fetched by asking the Codex CLI itself first:

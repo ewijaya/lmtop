@@ -526,6 +526,7 @@ impl Theme {
             Provider::Codex => self.color(self.palette().codex, Color::Cyan),
             Provider::Claude => self.color(self.palette().claude, Color::Yellow),
             Provider::OpenCode => self.color(self.palette().opencode, Color::Magenta),
+            Provider::Antigravity => self.color(self.palette().good, Color::LightGreen),
             Provider::Custom => self.color(self.palette().custom, Color::Green),
         }
     }
@@ -535,6 +536,7 @@ impl Theme {
             Provider::Codex => self.color(self.palette().codex_dim, Color::Blue),
             Provider::Claude => self.color(self.palette().claude_dim, Color::DarkGray),
             Provider::OpenCode => self.color(self.palette().opencode_dim, Color::DarkGray),
+            Provider::Antigravity => self.color(self.palette().dim, Color::DarkGray),
             Provider::Custom => self.color(self.palette().custom_dim, Color::DarkGray),
         }
     }
@@ -546,7 +548,12 @@ impl Theme {
             ModelFamily::ClaudeSonnet => self.color(self.palette().sonnet, Color::LightYellow),
             ModelFamily::ClaudeHaiku => self.color(self.palette().haiku, Color::Green),
             ModelFamily::Gpt => self.color(self.palette().gpt, Color::Cyan),
-            ModelFamily::Other => self.color(self.palette().other_model, Color::Gray),
+            ModelFamily::GeminiNeon
+            | ModelFamily::GeminiCarbon
+            | ModelFamily::GeminiHydrogen
+            | ModelFamily::GeminiArgon
+            | ModelFamily::Gemini
+            | ModelFamily::Other => self.color(self.palette().other_model, Color::Gray),
         }
     }
 

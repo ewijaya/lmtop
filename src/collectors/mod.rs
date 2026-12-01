@@ -3,6 +3,7 @@
 //! produces a normalized [`ProviderSnapshot`]. Nothing outside this module
 //! touches provider-specific schemas.
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 mod codex_appserver;

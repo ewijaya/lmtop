@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft, ready for review |
+| **Status** | Verified on Linux with agy 1.5.21 (see §15 and docs/data-sources.md) |
 | **Author** | Edward Wijaya |
 | **Date** | 2026-12-01 |
 | **Target version** | lmtop 0.5.0 (minor bump: new provider + new model families) |
@@ -161,9 +161,8 @@ token.** See §7.2.
 ### 6.1 Location and discovery
 
 1. `providers.antigravity.data_dir`, if configured.
-2. `$GEMINI_DIR/antigravity-cli` if that variable is set *(unverified
-   that `agy` honors it; drop if not)*.
-3. `~/.gemini/antigravity-cli` (Linux, observed).
+2. `~/.gemini/antigravity-cli` (Linux, observed). No verified
+   environment override was found. Use the explicit path for other layouts.
 
 > **Verify before release:** macOS path (expected the same
 > `~/.gemini/antigravity-cli`). Windows best effort:
@@ -243,6 +242,7 @@ turns bytes into strings except the model-id field.
 | `9` | message | **usage record** (`ModelUsage`, same shape as `gen_metadata` `1.4`) |
 | `9.7` | string | response id → **dedup key** and join key to `gen_metadata` |
 | `11` | varint | model enum (same as `9.1`) |
+| `20.3` | varint | generation index inside the step reference, zero when omitted inside a present field 20. Direct key for a single model lookup |
 
 `ModelUsage` (at `steps.metadata` `9` and `gen_metadata` `1.4`):
 
@@ -273,20 +273,18 @@ double. The same pattern holds in every multi-turn conversation.
 | `3.28` | model id *requested*, with effort, e.g. `gemini-4-neon-high`. Present on 25 of 1,219 rows only |
 | `3.6` | context window (`262144` for Neon) |
 
-Rows are joined on the response id (`steps` `9.7` = `gen_metadata`
-`1.4.7`). Step rows were 97 vs 99 generation rows in `4997768b…`. Generations
-with no matching step are counted from `gen_metadata` `1.4` only if
-their response id has not been seen (§6.7). 7 generations on this
-machine have no `ModelUsage` at all and are skipped (`doctor`:
-"generations without usage").
+The generation table has only `idx`, `data` and `size`. Use the step's
+`20.3` to read one primary-key row, then require both response ID
+(`9.7 = 1.4.7`) and enum to match. All six initial enum lookups
+(including a historical nonzero index) and the Neon Low lookup matched.
+The accounting source is exclusively step type 15, as in §13.1.
+Unmatched generation blobs cannot be inspected under §10. Doctor counts
+response **steps** without usage. The historical seven generation-only
+records cannot be classified by this collector.
 
-> **Verify before release (M1 exit):** run
-> `agy -p "reply ok" --model gemini-4-neon-low --output-format json`
-> once. Its `usage {input_tokens, output_tokens, thinking_tokens,
-> cache_read_tokens}` must equal the new step's `9.2`, `9.3`, `9.9`,
-> `9.5`. Record the result in `docs/data-sources.md`. Repeat once for a
-> Carbon and a Hydrogen model when the plan offers them. They are not in
-> local data yet.
+Four single-turn CLI checks completed on 2026-12-01. All four matched
+fields 2/3/9/5 exactly. See the table in `docs/data-sources.md`.
+
 
 ### 6.4 Token semantics → domain
 
@@ -335,13 +333,12 @@ Normalization of raw ids (`ModelIdentity::normalize`):
   `high`.
 - Raw id is always preserved in `ModelIdentity.raw`.
 
-> **Verify before release:** whether an Orchestrator turn's `1.19`
-> records the orchestrator id or the underlying planner/executor model
-> (e.g. `gemini-4-carbon` then `gemini-4-hydrogen`). Either is shown
-> correctly by the rules above. The PRD only needs one real Argon turn to
-> confirm which label users will see. No Argon/Carbon/Hydrogen turns
-> exist locally yet; the only Hydrogen ids seen are subagent
-> definitions.
+The Argon verification turn recorded `gemini-4-carbon` at `1.19`
+and `gemini-4-carbon-high` at `3.28`. Display the served model. These
+fields carry no Argon identifier from which to derive a badge. Request
+effort from a lookup describes only that response and is never cached
+as effort for other responses.
+
 
 ### 6.6 Session mapping
 
@@ -534,7 +531,7 @@ Antigravity
   data dir:            ~/.gemini/antigravity-cli (found, read-only OK)
   agy:                 ~/.local/bin/agy (1.5.21)
   conversations:       28 (subagents: 1, skipped/unreadable: 0)
-  generations:         1212 counted · 7 without usage
+  generations:         1212 counted · 0 response steps without usage
   models:              gemini-4-neon 1168 · claude-opus-5-5-high 42 · claude-sonnet-5-5-medium 2
   unknown model enums: none
   cache writes:        not reported by agy (shown as 0)
@@ -681,9 +678,7 @@ Gate: `cargo test && cargo clippy --all-targets && cargo fmt --check`.
 2. Claude, Codex and OpenCode week totals are **identical** before and
    after enabling the collector.
 3. Neon, Carbon, Hydrogen and Argon each show under their own name and
-   color in the model breakdown as soon as one turn of each exists. Neon
-   is verifiable today. The others are verified with one real turn each
-   before release (Q1).
+   color in the model breakdown as soon as one turn of each exists. Real turns verify Neon, Carbon and Hydrogen. Verify Argon normalization with a fixture until a served Argon ID is observed (Q1/Q3).
 4. With `--live`, the Antigravity quota rows match `agy /usage` text
    output (percent and reset) and refresh within 5 minutes.
 5. Without `--live`, quota says *unavailable* with the hint. Never 0 %,
@@ -711,17 +706,14 @@ Gate: `cargo test && cargo clippy --all-targets && cargo fmt --check`.
 
 ## 15. Open questions
 
-- **Q1.** Carbon, Hydrogen and Argon have no local turns yet, so their
-  `1.19` ids and enums are unverified. *Recommendation: ship
-  normalization from `agy models` ids and verify with one cheap
-  `-p` turn each during M1.*
+- **Q1 (resolved on 1.5.21).** Neon Low = 1534, Carbon Low = 1438,
+  Hydrogen Low = 1527. The Argon request served Carbon High = 1427.
+  A served Argon enum is still unobserved.
 - **Q2.** Should live quota default **on** for Antigravity, since there
   is no other quota source? *Recommendation: no. Keep the "no network by
   default" promise. Show the `--live` hint in the panel instead.*
-- **Q3.** Orchestrator sessions: label by orchestrator id or by
-  planner/executor model? *Recommendation: use whatever `1.19` records.
-  If it records planner and executor models separately, add an
-  "Orchestrator" badge to the session from `3.28`.*
+- **Q3 (resolved).** Label by verified served ID. This Argon request
+  produced one Carbon step. Neither model field identified Argon.
 - **Q4.** Ship the P2 429 log signal in 0.5.x or defer?
   *Recommendation: defer until M1–M4 are stable.*
 - **Q5.** `agy /credits` (AI credits balance) as `Credits`?

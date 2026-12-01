@@ -9,7 +9,7 @@ mod session;
 mod snapshot;
 mod tokens;
 
-pub use model::{ModelFamily, ModelIdentity};
+pub use model::{ModelFamily, ModelIdentity, model_effort};
 pub use quota::{Credits, QuotaOutlook, QuotaWindow, QuotaWindowKind, SharedPlan, TrendConfidence};
 pub use session::{SessionState, SessionUsage, UnattributedAuxiliary};
 pub use snapshot::{
@@ -29,6 +29,7 @@ pub enum Provider {
     Codex,
     Claude,
     OpenCode,
+    Antigravity,
     Custom,
 }
 
@@ -45,10 +46,11 @@ pub fn set_custom_provider_label(name: &str) {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 4] = [
+    pub const ALL: [Provider; 5] = [
         Provider::Codex,
         Provider::Claude,
         Provider::OpenCode,
+        Provider::Antigravity,
         Provider::Custom,
     ];
 
@@ -57,6 +59,7 @@ impl Provider {
             Provider::Codex => "Codex",
             Provider::Claude => "Claude",
             Provider::OpenCode => "OpenCode",
+            Provider::Antigravity => "Antigravity",
             Provider::Custom => CUSTOM_LABEL.get().copied().unwrap_or("Custom"),
         }
     }
@@ -76,6 +79,7 @@ impl std::str::FromStr for Provider {
             "codex" => Ok(Provider::Codex),
             "claude" => Ok(Provider::Claude),
             "opencode" => Ok(Provider::OpenCode),
+            "antigravity" | "agy" => Ok(Provider::Antigravity),
             "custom" => Ok(Provider::Custom),
             other => Err(format!("unknown provider: {other}")),
         }

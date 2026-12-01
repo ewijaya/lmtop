@@ -2,8 +2,8 @@
 
 use crate::app::{App, View};
 use crate::collectors::{
-    Collector, ScanContext, claude::ClaudeCollector, codex::CodexCollector,
-    custom::CustomCollector, opencode::OpenCodeCollector,
+    Collector, ScanContext, antigravity::AntigravityCollector, claude::ClaudeCollector,
+    codex::CodexCollector, custom::CustomCollector, opencode::OpenCodeCollector,
 };
 use crate::config::Config;
 use crate::domain::{Provider, UsageSnapshot};
@@ -102,6 +102,7 @@ pub fn run() -> Result<()> {
         cfg.providers.codex.enabled &= provider == Provider::Codex;
         cfg.providers.claude.enabled &= provider == Provider::Claude;
         cfg.providers.opencode.enabled &= provider == Provider::OpenCode;
+        cfg.providers.antigravity.enabled &= provider == Provider::Antigravity;
         cfg.providers.custom.enabled &= provider == Provider::Custom;
     }
 
@@ -149,6 +150,11 @@ fn build_collectors(cfg: &Config) -> Vec<Box<dyn Collector>> {
     if cfg.providers.opencode.enabled {
         collectors.push(Box::new(OpenCodeCollector::from_config(
             &cfg.providers.opencode,
+        )));
+    }
+    if cfg.providers.antigravity.enabled {
+        collectors.push(Box::new(AntigravityCollector::from_config(
+            &cfg.providers.antigravity,
         )));
     }
     if cfg.providers.custom.enabled {
@@ -366,6 +372,7 @@ fn render_line(snapshot: &UsageSnapshot, color: bool, now: chrono::DateTime<Utc>
             Provider::Codex => "\x1b[38;5;75m",
             Provider::Claude => "\x1b[38;5;208m",
             Provider::OpenCode => "\x1b[38;5;141m",
+            Provider::Antigravity => "\x1b[38;5;49m",
             Provider::Custom => "\x1b[38;5;79m",
         }
     };
@@ -566,7 +573,7 @@ fn tui_cmd(cfg: Config, provider_filter: Option<Provider>) -> Result<()> {
         Some(Provider::Codex) => View::Codex,
         Some(Provider::Claude) => View::Claude,
         Some(Provider::OpenCode) => View::OpenCode,
-        Some(Provider::Custom) | None => View::Combined,
+        Some(Provider::Antigravity | Provider::Custom) | None => View::Combined,
     };
     app.reduced_motion = cfg.ui.reduced_motion;
     app.enabled_providers = Provider::ALL
@@ -576,6 +583,7 @@ fn tui_cmd(cfg: Config, provider_filter: Option<Provider>) -> Result<()> {
             Provider::Codex => cfg.providers.codex.enabled,
             Provider::Claude => cfg.providers.claude.enabled,
             Provider::OpenCode => cfg.providers.opencode.enabled,
+            Provider::Antigravity => cfg.providers.antigravity.enabled,
             Provider::Custom => cfg.providers.custom.enabled,
         })
         .collect();
