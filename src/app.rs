@@ -199,7 +199,9 @@ impl App {
                 .copied()
                 .filter(|&provider| {
                     !matches!(provider, Provider::OpenCode | Provider::Antigravity)
-                        || self.provider(provider).is_some_and(|p| p.week.is_some())
+                        || self
+                            .provider(provider)
+                            .is_some_and(|p| p.week.is_some() || !p.quota_windows.is_empty())
                 })
                 .collect(),
             View::Codex => vec![Provider::Codex],

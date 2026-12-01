@@ -243,6 +243,8 @@ impl Collector for CustomCollector {
             }
             let projection = project_quota(trend, ctx.now);
             quota_windows.push(QuotaWindow {
+                window_name: None,
+                stale: false,
                 kind,
                 used_percent: w.used_percent,
                 window_minutes: w.window_minutes,

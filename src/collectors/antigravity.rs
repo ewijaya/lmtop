@@ -3,6 +3,7 @@
 
 mod metadata;
 mod process;
+mod quota;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -356,6 +357,8 @@ pub struct AntigravityCollector {
     dir: Option<PathBuf>,
     agy: Option<PathBuf>,
     spawner: Box<dyn process::Spawner>,
+    live: Option<quota::LiveQuota>,
+    version: Option<String>,
     files: BTreeMap<String, Conversation>,
     models: Models,
     summaries: HashMap<String, Summary>,
@@ -389,6 +392,8 @@ impl AntigravityCollector {
                 .or_else(|| home().map(|p| p.join(".gemini/antigravity-cli"))),
             agy: process::binary(cfg.agy_path.as_deref()),
             spawner: Box::new(process::Agy),
+            version: None,
+            live: cfg.network_quota.then(quota::LiveQuota::default),
             files: BTreeMap::new(),
             models,
             summaries: HashMap::new(),
@@ -396,37 +401,43 @@ impl AntigravityCollector {
         }
     }
 
+    fn read_version(&mut self) {
+        self.version = self.agy.as_deref().and_then(|p| {
+            let output = self
+                .spawner
+                .run(p, &["--version"], Duration::from_secs(2))
+                .ok()?;
+            let text = std::str::from_utf8(&output.stdout).ok()?.trim();
+            (output.code == Some(0)
+                && !text.is_empty()
+                && text.len() < 48
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)))
+            .then(|| text.to_owned())
+        });
+    }
+
     pub(crate) fn scan_for_doctor(
         &mut self,
         ctx: &ScanContext,
         offline: bool,
     ) -> (ProviderSnapshot, AntigravityDoctor) {
-        let snapshot = self.scan(ctx);
-        let version = self
-            .agy
-            .as_deref()
-            .filter(|_| self.enabled && !offline)
-            .and_then(|p| {
-                let output = self
-                    .spawner
-                    .run(p, &["--version"], Duration::from_secs(2))
-                    .ok()?;
-                let text = std::str::from_utf8(&output.stdout).ok()?.trim();
-                (output.code == Some(0)
-                    && !text.is_empty()
-                    && text.len() < 48
-                    && text
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)))
-                .then(|| text.to_owned())
-            });
+        let snapshot = self.scan_impl(ctx, !offline);
+        if self.enabled && !offline && self.version.is_none() {
+            self.read_version();
+        }
         let s = &self.stats;
         let details = AntigravityDoctor {
+            quota: self.live.as_ref().map_or_else(
+                || format!("unavailable ({})", quota::DISABLED_HINT),
+                |q| q.describe(ctx.now),
+            ),
             data_dir: redacted_dirs(self.dir.as_slice()).pop(),
             found: self.dir.as_ref().is_some_and(|d| d.is_dir()),
             readable: self.files.values().any(|f| f.signature.is_some()),
             agy: redacted_dirs(self.agy.as_slice()).pop(),
-            version,
+            version: self.version.clone(),
             conversations: s.conversations,
             subagents: s.subagents,
             skipped: s.skipped,
@@ -613,13 +624,47 @@ impl AntigravityCollector {
         store.trim(ctx);
         store.build_snapshot(ctx, CAPABILITIES.to_vec(), health, vec![], None)
     }
+
+    fn scan_impl(&mut self, ctx: &ScanContext, allow_live: bool) -> ProviderSnapshot {
+        let mut snapshot = self.observed(ctx);
+        if self.enabled {
+            if let Some(live) = self.live.as_mut().filter(|_| allow_live) {
+                if self.dir.as_deref().is_some_and(Path::is_dir) {
+                    live.update(ctx.now, self.agy.as_deref(), self.spawner.as_ref());
+                    live.apply(&mut snapshot);
+                    if live.unsupported() {
+                        if self.version.is_none() {
+                            self.read_version();
+                        }
+                        if let Some(note) = &mut snapshot.health.message {
+                            note.push_str(&format!(
+                                " (agy {})",
+                                self.version.as_deref().unwrap_or("version unavailable")
+                            ));
+                        }
+                    }
+                } else {
+                    snapshot.quota_note = Some("no Antigravity CLI data found".into());
+                }
+            } else {
+                snapshot.quota_note = Some(quota::DISABLED_HINT.into());
+            }
+        }
+        snapshot
+    }
 }
 
 impl Collector for AntigravityCollector {
     fn provider(&self) -> Provider {
         Provider::Antigravity
     }
+    fn next_poll_at(&self) -> Option<DateTime<Utc>> {
+        if !self.enabled || !self.dir.as_deref().is_some_and(Path::is_dir) {
+            return None;
+        }
+        self.live.as_ref()?.next_poll_at()
+    }
     fn scan(&mut self, ctx: &ScanContext) -> ProviderSnapshot {
-        self.observed(ctx)
+        self.scan_impl(ctx, true)
     }
 }

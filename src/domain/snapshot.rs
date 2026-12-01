@@ -165,6 +165,9 @@ pub struct ProviderSnapshot {
     pub week: Option<WeekAggregate>,
     /// Provider-reported quota windows, if the provider exposes them.
     pub quota_windows: Vec<QuotaWindow>,
+    /// Explanation when a quota source is unavailable or its last refresh failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_note: Option<String>,
     /// Panels that may report plan quota for this provider's upstreams.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_plans: Vec<SharedPlan>,
@@ -186,6 +189,7 @@ impl ProviderSnapshot {
             sessions: Vec::new(),
             week: None,
             quota_windows: Vec::new(),
+            quota_note: None,
             shared_plans: Vec::new(),
             credits: None,
             history: Vec::new(),
@@ -195,6 +199,17 @@ impl ProviderSnapshot {
 
     pub fn supports(&self, cap: Capability) -> bool {
         self.capabilities.contains(&cap)
+    }
+
+    pub fn tightest_window(&self, scope: &str, now: DateTime<Utc>) -> Option<&QuotaWindow> {
+        self.quota_windows
+            .iter()
+            .filter(|w| w.scope.as_deref() == Some(scope))
+            .max_by(|a, b| {
+                (!a.is_expired(now))
+                    .cmp(&!b.is_expired(now))
+                    .then_with(|| a.used_percent.total_cmp(&b.used_percent))
+            })
     }
 
     pub fn quota_window(&self, kind: &super::QuotaWindowKind) -> Option<&QuotaWindow> {

@@ -421,7 +421,11 @@ Mapping to `QuotaWindow`:
 | `resets_at` | `reset_time`, `None` for the epoch sentinel |
 | `scope` | group name, shortened: `Gemini` / `Claude & GPT` (raw name kept in `doctor`) |
 | `captured_at` | probe completion time |
-| burn / projection / confidence | existing trend code, unchanged |
+| burn / projection / confidence | existing trend code |
+
+On 1.5.21 the text command truncates remaining percentages (0.89813…
+prints as 89%). Dedicated quota rows follow that convention. JSON and
+trend calculations retain the provider fraction's precision.
 
 Unknown groups or buckets (e.g. a future "GPT models" split) become
 extra windows with their raw names. They are never dropped.

@@ -24,6 +24,7 @@ pub(super) fn binary(configured: Option<&Path>) -> Option<PathBuf> {
 pub(super) struct Output {
     pub code: Option<i32>,
     pub stdout: Vec<u8>,
+    pub completed_at: chrono::DateTime<chrono::Utc>,
 }
 
 pub(super) trait Spawner: Send {
@@ -80,6 +81,7 @@ fn collect(child: &mut Child, deadline: Instant) -> Result<Output, &'static str>
         if let Some(status) = child.try_wait().map_err(|_| "could not wait for agy")? {
             return Ok(Output {
                 code: status.code(),
+                completed_at: chrono::Utc::now(),
                 stdout,
             });
         }

@@ -67,7 +67,7 @@ impl AlertEngine {
         }
         let mut alerts = Vec::new();
         for w in &snap.quota_windows {
-            if w.is_expired(now) {
+            if w.is_stale_for(snap.provider, now) {
                 continue;
             }
             let age_min = now.signed_duration_since(w.captured_at).num_minutes();
@@ -241,6 +241,8 @@ mod tests {
 
     fn window(pct: f64, now: DateTime<Utc>) -> QuotaWindow {
         QuotaWindow {
+            window_name: None,
+            stale: false,
             kind: QuotaWindowKind::FiveHour,
             used_percent: pct,
             window_minutes: Some(300),
@@ -255,6 +257,24 @@ mod tests {
 
     fn engine() -> AlertEngine {
         AlertEngine::new(AlertsConfig::default())
+    }
+
+    #[test]
+    fn antigravity_alert_names_the_group_and_skips_failed_refreshes() {
+        let now = Utc::now();
+        let mut w = window(88.0, now);
+        w.scope = Some("Gemini".into());
+        w.kind = crate::domain::QuotaWindowKind::FiveHour;
+        let mut s = snapshot(vec![w]);
+        s.provider = crate::domain::Provider::Antigravity;
+        let mut engine = AlertEngine::new(AlertsConfig::default());
+        s.quota_windows[0].stale = true;
+        assert!(engine.check(&s, now).is_empty());
+        s.quota_windows[0].stale = false;
+        assert_eq!(
+            engine.check(&s, now)[0].title,
+            "Antigravity 5h (Gemini) at 88%"
+        );
     }
 
     #[test]

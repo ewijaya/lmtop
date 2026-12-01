@@ -49,6 +49,10 @@ impl ScanContext {
 pub trait Collector: Send {
     fn provider(&self) -> Provider;
     fn scan(&mut self, ctx: &ScanContext) -> ProviderSnapshot;
+    /// An independently paced source may need to wake before the next file scan.
+    fn next_poll_at(&self) -> Option<DateTime<Utc>> {
+        None
+    }
 }
 
 /// Directory candidates that actually exist on this machine, given a set of

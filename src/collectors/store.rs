@@ -168,6 +168,7 @@ impl UsageStore {
             sessions,
             week: Some(week),
             quota_windows,
+            quota_note: None,
             shared_plans: Vec::new(),
             credits,
             history,

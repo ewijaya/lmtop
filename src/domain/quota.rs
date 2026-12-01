@@ -72,6 +72,12 @@ impl QuotaWindowKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuotaWindow {
     pub kind: QuotaWindowKind,
+    /// Original window label for an unrecognized provider bucket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_name: Option<String>,
+    /// The most recent refresh failed. These values are the last successful reading.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
     /// Percentage of the window's quota already used, 0.0..=100.0,
     /// exactly as reported by the provider.
     pub used_percent: f64,
@@ -162,6 +168,10 @@ impl QuotaWindow {
     /// "Window (90m)".
     pub fn label(&self) -> String {
         let base = match (&self.kind, self.window_minutes) {
+            (QuotaWindowKind::Unknown, _) if self.window_name.is_some() => format!(
+                "Window ({})",
+                self.window_name.as_deref().unwrap_or_default()
+            ),
             (QuotaWindowKind::Unknown, Some(m)) => format!("Window ({m}m)"),
             (kind, _) => kind.label().to_string(),
         };
@@ -169,6 +179,11 @@ impl QuotaWindow {
             Some(scope) => format!("{base} ({scope})"),
             None => base,
         }
+    }
+
+    /// agy's text report truncates its remaining fraction to a whole percent.
+    pub fn remaining_whole_percent(&self) -> u64 {
+        (100.0 - self.used_percent).clamp(0.0, 100.0) as u64
     }
 
     /// Whether the reported reset time has already passed. The window
@@ -179,10 +194,22 @@ impl QuotaWindow {
         self.resets_at.is_some_and(|t| t <= now)
     }
 
+    /// Two missed agy probe intervals also make a retained reading stale
+    /// after a pause or suspend, even before another probe can report failure.
+    pub fn is_stale_for(&self, provider: super::Provider, now: DateTime<Utc>) -> bool {
+        self.stale
+            || self.is_expired(now)
+            || (provider == super::Provider::Antigravity
+                && (now - self.captured_at).num_seconds() > 600)
+    }
+
     /// Whether the window is projected to run out before its reset. Uses
     /// only provider-reported percentages and their trend — never locally
     /// observed token counts.
     pub fn outlook(&self) -> QuotaOutlook {
+        if self.stale {
+            return QuotaOutlook::Unknown;
+        }
         if self.used_percent >= 100.0 {
             return QuotaOutlook::Exhausted;
         }
@@ -247,6 +274,8 @@ mod tests {
         burn: Option<f64>,
     ) -> QuotaWindow {
         QuotaWindow {
+            window_name: None,
+            stale: false,
             kind: QuotaWindowKind::FiveHour,
             used_percent: used,
             window_minutes: Some(300),

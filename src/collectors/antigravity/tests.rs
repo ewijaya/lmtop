@@ -283,6 +283,7 @@ fn doctor_reports_retained_model_counts_and_uses_the_injected_cli() {
             assert_eq!(args, ["--version"]);
             Ok(process::Output {
                 code: Some(0),
+                completed_at: at(0),
                 stdout: b"1.5.21\n".to_vec(),
             })
         }
@@ -301,4 +302,254 @@ fn doctor_reports_retained_model_counts_and_uses_the_injected_cli() {
     assert_eq!((d.conversations, d.missing, d.skipped), (1, 1, 0));
     assert_eq!(d.models["gemini-4-neon"], 1);
     assert_eq!(d.other, ["agy_field_16"]);
+}
+
+fn quota_report() -> serde_json::Value {
+    serde_json::json!({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+        {"name":"Gemini Models","buckets":[
+            {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9025,"reset_time":"2026-07-20T00:00:00Z"},
+            {"id":"gemini-5h","window":"5h","remaining_fraction":0.6132,"reset_time":"2026-07-17T15:00:00Z"}]},
+        {"name":"Claude and GPT models","buckets":[
+            {"id":"3p-weekly","window":"weekly","remaining_fraction":0.9809,"reset_time":"2026-07-20T00:00:00Z"},
+            {"id":"3p-5h","window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}
+    ]}}})
+}
+
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+type Reply = Result<process::Output, &'static str>;
+
+struct MockAgy {
+    replies: Mutex<std::collections::VecDeque<Reply>>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl process::Spawner for MockAgy {
+    fn run(&self, _: &Path, args: &[&str], timeout: Duration) -> Reply {
+        if args == ["--version"] {
+            return Ok(process::Output {
+                code: Some(0),
+                stdout: b"1.5.21".to_vec(),
+                completed_at: at(0),
+            });
+        }
+        assert_eq!(args, ["-p", "/usage", "--output-format", "json"]);
+        assert_eq!(timeout, Duration::from_secs(20));
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("unexpected agy probe")
+    }
+}
+
+fn reply(code: i32, value: serde_json::Value, minute: i64) -> Reply {
+    Ok(process::Output {
+        code: Some(code),
+        stdout: serde_json::to_vec(&value).unwrap(),
+        completed_at: at(minute) + chrono::Duration::seconds(2),
+    })
+}
+
+fn live(f: &Fixture, replies: Vec<Reply>) -> (AntigravityCollector, Arc<AtomicUsize>) {
+    let mut c = collector(f);
+    let calls = Arc::new(AtomicUsize::new(0));
+    c.spawner = Box::new(MockAgy {
+        replies: Mutex::new(replies.into()),
+        calls: calls.clone(),
+    });
+    c.agy = Some(f.dir.path().join("mock-agy"));
+    c.live = Some(quota::LiveQuota::default());
+    (c, calls)
+}
+
+#[test]
+fn quota_is_scoped_and_paced_and_cannot_turn_failure_into_zero() {
+    let f = Fixture::new();
+    let _db = f.conversation(ROOT, None);
+    let mut later = quota_report();
+    later["command"]["data"]["groups"][0]["buckets"][1]["remaining_fraction"] = 0.5.into();
+    let (mut c, calls) = live(
+        &f,
+        vec![
+            reply(0, quota_report(), 0),
+            reply(0, later, 5),
+            Err("agy timed out"),
+            reply(2, serde_json::Value::Null, 15),
+            reply(0, quota_report(), 20),
+        ],
+    );
+    let s = c.scan(&ctx());
+    assert!(s.supports(Capability::ProviderQuota) && s.supports(Capability::ResetTimes));
+    assert_eq!(s.quota_windows.len(), 4);
+    assert_eq!(s.quota_windows[3].resets_at, None);
+    for (w, (pct, scope)) in s.quota_windows.iter().zip([
+        (9.75, "Gemini"),
+        (38.68, "Gemini"),
+        (1.91, "Claude & GPT"),
+        (0.0, "Claude & GPT"),
+    ]) {
+        assert!((w.used_percent - pct).abs() < 1e-8);
+        assert_eq!(w.scope.as_deref(), Some(scope));
+        assert_eq!(w.captured_at, at(0) + chrono::Duration::seconds(2));
+        assert!(!w.stale);
+    }
+    assert_eq!(s.quota_windows[1].kind, QuotaWindowKind::FiveHour);
+    assert_eq!(s.quota_windows[0].kind, QuotaWindowKind::Weekly);
+    assert_eq!(c.next_poll_at(), Some(at(5)));
+    c.scan(&ScanContext {
+        now: at(5) - chrono::Duration::seconds(1),
+        ..ctx()
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let refreshed = c.scan(&ScanContext {
+        now: at(5),
+        ..ctx()
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(
+        refreshed.quota_windows[1]
+            .burn_per_hour
+            .is_some_and(|b| b > 0.0)
+    );
+    let stale = c.scan(&ScanContext {
+        now: at(10),
+        ..ctx()
+    });
+    assert_eq!(stale.health.status, CollectorStatus::Degraded);
+    assert!(
+        stale
+            .health
+            .message
+            .unwrap()
+            .contains("stale: agy timed out")
+    );
+    for (old, w) in refreshed.quota_windows.iter().zip(&stale.quota_windows) {
+        assert!(w.stale);
+        assert_eq!(old.used_percent, w.used_percent);
+        assert_eq!(old.captured_at, w.captured_at);
+        assert!(w.burn_per_hour.is_none() && w.projected_exhaustion.is_none());
+    }
+    let key = c.scan(&ScanContext {
+        now: at(15),
+        ..ctx()
+    });
+    assert!(key.quota_windows.is_empty());
+    assert!(!key.supports(Capability::ProviderQuota));
+    assert_eq!(key.health.status, CollectorStatus::Ok);
+    assert!(key.quota_note.unwrap().contains("API-key"));
+    assert_eq!(
+        c.scan(&ScanContext {
+            now: at(20),
+            ..ctx()
+        })
+        .quota_windows
+        .len(),
+        4
+    );
+}
+
+use crate::domain::QuotaWindowKind;
+
+#[test]
+fn unknown_groups_and_windows_survive_and_drift_degrades_atomically() {
+    let f = Fixture::new();
+    let _db = f.conversation(ROOT, None);
+    let mut json = quota_report();
+    json["command"]["data"]["groups"][0]["name"] = "Future models".into();
+    json["command"]["data"]["groups"][0]["buckets"][0]["window"] = "monthly".into();
+    let mut invalid = json.clone();
+    invalid["command"]["data"]["groups"][1]["buckets"][0]["remaining_fraction"] =
+        serde_json::Value::Null;
+    let mut failed = json.clone();
+    failed["status"] = "FAILED".into();
+    let (mut c, _) = live(
+        &f,
+        vec![
+            reply(0, json, 0),
+            reply(0, invalid, 5),
+            reply(0, failed, 10),
+            reply(1, serde_json::Value::Null, 15),
+        ],
+    );
+    let s = c.scan(&ctx());
+    let w = &s.quota_windows[0];
+    assert_eq!(w.kind, QuotaWindowKind::Unknown);
+    assert_eq!(w.scope.as_deref(), Some("Future models"));
+    assert_eq!(w.window_minutes, None);
+    assert!(w.label().contains("monthly"));
+    for minute in [5, 10, 15] {
+        let s = c.scan(&ScanContext {
+            now: at(minute),
+            ..ctx()
+        });
+        assert!(s.quota_windows.iter().all(|w| w.stale));
+        assert_eq!(s.quota_windows.len(), 4);
+        assert_eq!(s.health.status, CollectorStatus::Degraded);
+        if minute < 15 {
+            assert!(s.health.message.unwrap().contains("1.5.21"));
+        }
+    }
+}
+
+#[test]
+fn offline_never_invokes_agy_including_doctor() {
+    struct Never;
+    impl process::Spawner for Never {
+        fn run(&self, _: &Path, _: &[&str], _: Duration) -> Reply {
+            panic!("offline spawned agy")
+        }
+    }
+    let f = Fixture::new();
+    let _db = f.conversation(ROOT, None);
+    let mut c = collector(&f);
+    c.spawner = Box::new(Never);
+    assert!(c.scan(&ctx()).quota_windows.is_empty());
+    c.live = Some(quota::LiveQuota::default());
+    let (s, d) = c.scan_for_doctor(&ctx(), true);
+    assert!(s.quota_windows.is_empty() && d.version.is_none());
+    assert!(!s.supports(Capability::ProviderQuota));
+}
+
+#[cfg(unix)]
+#[test]
+fn process_timeout_reaps_child_and_uses_home_with_no_stdin() {
+    use process::Spawner;
+    let shell = Path::new("/bin/sh");
+    let output = process::Agy
+        .run(
+            shell,
+            &[
+                "-c",
+                r#"test "$PWD" = "$HOME" && ! read -r line && printf ok"#,
+            ],
+            Duration::from_secs(2),
+        )
+        .unwrap();
+    assert_eq!(output.stdout, b"ok");
+    assert_eq!(output.code, Some(0));
+    let dir = tempfile::tempdir().unwrap();
+    let pid = dir.path().join("pid");
+    let start = Instant::now();
+    let result = process::Agy.run(
+        shell,
+        &[
+            "-c",
+            r#"echo $$ > "$1"; exec sleep 20"#,
+            "test",
+            pid.to_str().unwrap(),
+        ],
+        Duration::from_millis(200),
+    );
+    assert!(matches!(result, Err("agy timed out")));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    #[cfg(target_os = "linux")]
+    assert!(
+        !Path::new("/proc")
+            .join(fs::read_to_string(pid).unwrap().trim())
+            .exists()
+    );
 }

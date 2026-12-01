@@ -23,7 +23,11 @@ pub fn render_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
         ));
     } else {
         spans.push(Span::styled(
-            format!(" refresh {}s ", app.refresh_secs),
+            if area.width <= 80 {
+                format!(" {}s ", app.refresh_secs)
+            } else {
+                format!(" refresh {}s ", app.refresh_secs)
+            },
             theme.dim(),
         ));
     }
@@ -54,6 +58,19 @@ pub fn render_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
                 format!("{label} "),
                 Style::default().fg(color),
             ));
+            if *provider == crate::domain::Provider::Antigravity
+                && let Some(w) = app
+                    .provider(*provider)
+                    .and_then(|p| p.quota_windows.first())
+            {
+                let age = fmt_age((now - w.captured_at).num_seconds().max(0));
+                let state = if w.stale || (now - w.captured_at).num_seconds() > 600 {
+                    "stale "
+                } else {
+                    ""
+                };
+                spans.push(Span::styled(format!("q {state}{age} "), theme.dim()));
+            }
         }
     }
     let clock = now

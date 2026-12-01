@@ -242,10 +242,11 @@ pub fn project_quota(samples: &[QuotaSample], now: DateTime<Utc>) -> QuotaProjec
     // Project from "now", not the sample time, so a slightly old sample
     // never projects exhaustion into the past.
     let base = last.captured_at.max(now);
-    let exhaustion = base + Duration::seconds((hours_left * 3600.0) as i64);
+    let exhaustion = Duration::try_seconds((hours_left * 3600.0) as i64)
+        .and_then(|delta| base.checked_add_signed(delta));
     QuotaProjection {
         burn_per_hour: Some(burn),
-        projected_exhaustion: Some(exhaustion),
+        projected_exhaustion: exhaustion,
         confidence,
     }
 }

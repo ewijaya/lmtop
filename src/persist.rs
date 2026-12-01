@@ -31,6 +31,8 @@ pub enum HistoryEntry {
         kind: QuotaWindowKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scope: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_name: Option<String>,
         pct: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resets: Option<DateTime<Utc>>,
@@ -43,8 +45,15 @@ pub struct QuotaPoint {
     pub at: DateTime<Utc>,
     pub kind: QuotaWindowKind,
     pub scope: Option<String>,
+    pub window_name: Option<String>,
     pub used_percent: f64,
     pub resets_at: Option<DateTime<Utc>>,
+}
+
+impl QuotaPoint {
+    pub fn matches(&self, w: &crate::domain::QuotaWindow) -> bool {
+        self.kind == w.kind && self.scope == w.scope && self.window_name == w.window_name
+    }
 }
 
 #[derive(Debug, Default)]
@@ -123,6 +132,7 @@ impl HistoryStore {
                 p,
                 kind,
                 scope,
+                window_name,
                 pct,
                 resets,
             } => {
@@ -130,6 +140,7 @@ impl HistoryStore {
                     at,
                     kind,
                     scope,
+                    window_name,
                     used_percent: pct,
                     resets_at: resets,
                 });
@@ -199,12 +210,12 @@ impl HistoryStore {
                     out: sample.output_tokens,
                 });
             }
-            for w in &snap.quota_windows {
+            for w in snap.quota_windows.iter().filter(|w| !w.stale) {
                 let is_new = ph
                     .quota
                     .iter()
                     .rev()
-                    .find(|q| q.kind == w.kind && q.scope == w.scope)
+                    .find(|q| q.matches(w))
                     .is_none_or(|last| {
                         last.at != w.captured_at || last.used_percent != w.used_percent
                     });
@@ -214,6 +225,7 @@ impl HistoryStore {
                         p: snap.provider,
                         kind: w.kind.clone(),
                         scope: w.scope.clone(),
+                        window_name: w.window_name.clone(),
                         pct: w.used_percent,
                         resets: w.resets_at,
                     });
@@ -307,6 +319,8 @@ mod tests {
 
     fn window(pct: f64, captured: &str) -> QuotaWindow {
         QuotaWindow {
+            window_name: None,
+            stale: false,
             kind: QuotaWindowKind::FiveHour,
             used_percent: pct,
             window_minutes: Some(300),

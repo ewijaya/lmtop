@@ -33,7 +33,7 @@ struct Cli {
     /// Fetch live quota from the providers' own usage endpoints, using the
     /// access tokens their CLIs already store locally (equivalent to
     /// `network_quota = true` for every enabled provider).
-    #[arg(long, global = true, conflicts_with = "offline")]
+    #[arg(long, global = true)]
     live: bool,
 
     /// Collector refresh interval in seconds.
@@ -79,6 +79,17 @@ pub fn run() -> Result<()> {
     let (mut cfg, config_path) = Config::load(cli.config.as_deref())?;
     crate::domain::set_custom_provider_label(&cfg.providers.custom.name);
 
+    apply_flags(&mut cfg, &cli);
+
+    match cli.command {
+        Some(Command::Snapshot { json }) => snapshot_cmd(&cfg, json),
+        Some(Command::Doctor) => doctor_cmd(&cfg, config_path),
+        Some(Command::Line { plain, color }) => line_cmd(&cfg, plain, color),
+        None => tui_cmd(cfg, cli.provider),
+    }
+}
+
+fn apply_flags(cfg: &mut Config, cli: &Cli) {
     // CLI flags override config.
     if let Some(refresh) = cli.refresh {
         cfg.ui.refresh_secs = refresh.max(1);
@@ -92,11 +103,13 @@ pub fn run() -> Result<()> {
     if cli.live {
         cfg.providers.codex.network_quota = true;
         cfg.providers.claude.network_quota = true;
+        cfg.providers.antigravity.network_quota = true;
     }
     // Offline always wins over network_quota, whatever their sources.
     if cfg.ui.offline {
         cfg.providers.codex.network_quota = false;
         cfg.providers.claude.network_quota = false;
+        cfg.providers.antigravity.network_quota = false;
     }
     if let Some(provider) = cli.provider {
         cfg.providers.codex.enabled &= provider == Provider::Codex;
@@ -104,13 +117,6 @@ pub fn run() -> Result<()> {
         cfg.providers.opencode.enabled &= provider == Provider::OpenCode;
         cfg.providers.antigravity.enabled &= provider == Provider::Antigravity;
         cfg.providers.custom.enabled &= provider == Provider::Custom;
-    }
-
-    match cli.command {
-        Some(Command::Snapshot { json }) => snapshot_cmd(&cfg, json),
-        Some(Command::Doctor) => doctor_cmd(&cfg, config_path),
-        Some(Command::Line { plain, color }) => line_cmd(&cfg, plain, color),
-        None => tui_cmd(cfg, cli.provider),
     }
 }
 
@@ -226,9 +232,10 @@ fn render_snapshot_text(snapshot: &UsageSnapshot) -> String {
         if snap.quota_windows.is_empty() {
             if snap.shared_plans.is_empty() {
                 if *provider == Provider::Antigravity {
-                    out.push_str(
-                        "  quota:        unavailable (enable --live for Antigravity quota)\n",
-                    );
+                    out.push_str(&format!(
+                        "  quota:        unavailable ({})\n",
+                        snap.quota_note.as_deref().unwrap_or("no quota reading")
+                    ));
                 } else {
                     out.push_str("  quota:        unavailable\n");
                 }
@@ -240,6 +247,18 @@ fn render_snapshot_text(snapshot: &UsageSnapshot) -> String {
         for w in &snap.quota_windows {
             // The window rolled over since this snapshot was captured; its
             // percentage describes a finished window, not the current one.
+            if w.stale
+                || (*provider == Provider::Antigravity
+                    && w.is_stale_for(*provider, snapshot.generated_at))
+            {
+                out.push_str(&format!(
+                    "  quota {:<8} stale · last {:.1}% used (as of {})\n",
+                    w.label(),
+                    w.used_percent,
+                    w.captured_at
+                ));
+                continue;
+            }
             if w.is_expired(snapshot.generated_at) {
                 let reset = w
                     .resets_at
@@ -265,7 +284,21 @@ fn render_snapshot_text(snapshot: &UsageSnapshot) -> String {
                         t.with_timezone(&chrono::Local).format("%m-%d %H:%M %Z")
                     )
                 })
-                .unwrap_or_default();
+                .unwrap_or_else(|| {
+                    if *provider == Provider::Antigravity && w.used_percent == 0.0 {
+                        ", no reset pending".into()
+                    } else {
+                        String::new()
+                    }
+                });
+            if *provider == Provider::Antigravity {
+                out.push_str(&format!(
+                    "  quota {:<8} {}% left{reset}\n",
+                    w.label(),
+                    w.remaining_whole_percent()
+                ));
+                continue;
+            }
             let confidence = w
                 .trend_confidence
                 .map(|c| format!(" (confidence: {})", c.label()))
@@ -393,10 +426,25 @@ fn render_line(snapshot: &UsageSnapshot, color: bool, now: chrono::DateTime<Utc>
     let mut parts: Vec<String> = Vec::new();
     for (provider, snap) in &snapshot.providers {
         if matches!(provider, Provider::OpenCode | Provider::Antigravity) {
-            if let Some(week) = &snap.week {
+            if snap.week.is_some() || !snap.quota_windows.is_empty() {
                 let name = paint(provider_color(*provider), provider.display_name());
-                let tokens = crate::tui::theme::fmt_tokens(week.tokens.total());
-                parts.push(format!("{name} wk {tokens} tok"));
+                let mut segment = name;
+                if let Some(week) = &snap.week {
+                    let tokens = crate::tui::theme::fmt_tokens(week.tokens.total());
+                    segment.push_str(&format!(" wk {tokens} tok"));
+                }
+                if let Some(w) = snap.tightest_window("Gemini", now) {
+                    let value = if w.is_stale_for(*provider, now) {
+                        paint(DIM, "stale")
+                    } else {
+                        paint(
+                            pct_color(w.used_percent),
+                            &format!("{:.0}% used", w.used_percent),
+                        )
+                    };
+                    segment.push_str(&format!(" · {} {value}", w.kind.label()));
+                }
+                parts.push(segment);
             }
             continue;
         }
@@ -646,8 +694,14 @@ async fn collector_loop(
                 return; // UI is gone.
             }
         }
+        let mut delay = refresh;
+        if !control.paused.load(Ordering::Relaxed)
+            && let Some(at) = collector.next_poll_at()
+        {
+            delay = delay.min((at - Utc::now()).to_std().unwrap_or_default());
+        }
         tokio::select! {
-            _ = tokio::time::sleep(refresh) => {}
+            _ = tokio::time::sleep(delay) => {}
             _ = control.refresh_now.notified() => {}
         }
     }
@@ -657,6 +711,22 @@ async fn collector_loop(
 mod tests {
     use super::*;
     use crate::domain::{CollectorHealth, ProviderSnapshot, TokenCounts, WeekAggregate};
+
+    #[test]
+    fn offline_overrides_live_and_config_for_antigravity() {
+        for args in [
+            vec!["lmtop", "--offline", "--live"],
+            vec!["lmtop", "--offline"],
+            vec!["lmtop", "--provider", "agy", "--live"],
+        ] {
+            let cli = Cli::try_parse_from(&args).unwrap();
+            let mut cfg = Config::default();
+            cfg.providers.antigravity.network_quota = true;
+            apply_flags(&mut cfg, &cli);
+            assert_eq!(cfg.providers.antigravity.network_quota, !cli.offline);
+            assert!(cfg.providers.antigravity.enabled);
+        }
+    }
 
     #[test]
     fn opencode_status_line_uses_week_tokens_and_omits_unavailable_data() {

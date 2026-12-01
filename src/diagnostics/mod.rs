@@ -66,6 +66,7 @@ pub(crate) struct AntigravityDoctor {
     pub models: BTreeMap<String, usize>,
     pub unknown: Vec<u64>,
     pub other: Vec<String>,
+    pub quota: String,
 }
 
 impl AntigravityDoctor {
@@ -119,7 +120,7 @@ impl AntigravityDoctor {
             }
         }
         out.push_str("  cache writes:      not reported by agy (counted as 0)\n");
-        out.push_str("  live quota:        unavailable (enable --live for Antigravity quota)\n");
+        out.push_str(&format!("  live quota:        {}\n", self.quota));
     }
 }
 

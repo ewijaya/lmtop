@@ -24,7 +24,7 @@ fn elapsed_percent(w: &QuotaWindow, now: DateTime<Utc>) -> Option<f64> {
     if minutes <= 0 {
         return None;
     }
-    let start = resets_at - Duration::minutes(minutes);
+    let start = resets_at.checked_sub_signed(Duration::try_minutes(minutes)?)?;
     let elapsed = now.signed_duration_since(start).num_seconds() as f64;
     Some((elapsed / (minutes * 60) as f64 * 100.0).clamp(0.0, 100.0))
 }
@@ -57,6 +57,77 @@ fn pace_of(used_percent: f64, elapsed_percent: f64) -> Pace {
     } else {
         Pace::Hot
     }
+}
+
+/// Fit both race bars for each model group on a single planner row.
+fn scoped_race_row(
+    w: &QuotaWindow,
+    theme: &Theme,
+    now: DateTime<Utc>,
+    width: u16,
+    provider: Provider,
+) -> Line<'static> {
+    let stale = w.is_stale_for(provider, now);
+    let style = if stale {
+        theme.dim()
+    } else {
+        Style::default().fg(theme.gauge_color(w.used_percent))
+    };
+    let mut row = vec![Span::styled(pad_label(&w.label(), 20), theme.title())];
+    if stale {
+        row.push(Span::styled(
+            format!("stale · last {:.1}% left", 100.0 - w.used_percent),
+            theme.dim(),
+        ));
+    } else {
+        let width = (width as usize).saturating_sub(56).clamp(4, 24) / 2;
+        row.extend([
+            Span::styled("used ", theme.dim()),
+            Span::styled(bar(width, w.used_percent, theme.ascii), style),
+            Span::styled(format!(" {:>5.1}%  ", w.used_percent), theme.text()),
+        ]);
+        if let Some(elapsed) = elapsed_percent(w, now) {
+            row.extend([
+                Span::styled("time ", theme.dim()),
+                Span::styled(
+                    bar(width, elapsed, theme.ascii),
+                    Style::default().fg(theme.provider_dim(provider)),
+                ),
+                Span::styled(format!(" {elapsed:.0}%"), theme.dim()),
+            ]);
+        } else {
+            row.push(Span::styled(
+                if w.used_percent == 0.0 {
+                    "no reset pending"
+                } else {
+                    "reset unavailable"
+                },
+                theme.dim(),
+            ));
+        }
+        if let Some(burn) = w.burn_per_hour {
+            row.push(Span::styled(
+                format!(
+                    "  {burn:.1}%/h · {} confidence",
+                    w.trend_confidence.map(|c| c.label()).unwrap_or("unknown")
+                ),
+                theme.dim(),
+            ));
+        }
+        if let QuotaOutlook::AtRisk {
+            projected_exhaustion,
+        } = w.outlook()
+        {
+            row.push(Span::styled(
+                format!(
+                    " · empty ~{}",
+                    fmt_duration_until((projected_exhaustion - now).num_seconds())
+                ),
+                Style::default().fg(theme.warn()),
+            ));
+        }
+    }
+    Line::from(row)
 }
 
 pub fn render_planner(
@@ -105,16 +176,29 @@ pub fn render_planner(
 
     if windows.is_empty() && provider != Provider::OpenCode {
         let reason = if provider == Provider::Antigravity {
-            "Quota unavailable (enable --live for Antigravity quota)"
+            snap.quota_note.as_deref().unwrap_or("no quota reading")
         } else if snap.supports(Capability::ProviderQuota) {
             "no recent provider quota data — try --live"
         } else {
             "provider quota not exposed"
         };
-        lines.push(Line::from(Span::styled(reason, theme.dim())));
+        lines.push(Line::from(Span::styled(
+            if provider == Provider::Antigravity {
+                format!("Quota unavailable ({reason})")
+            } else {
+                reason.into()
+            },
+            theme.dim(),
+        )));
     }
 
     for w in windows {
+        if provider == Provider::Antigravity {
+            if w.scope.as_deref() != Some("Claude & GPT") || w.used_percent > 0.0 {
+                lines.push(scoped_race_row(w, theme, now, inner.width, provider));
+            }
+            continue;
+        }
         // Continuation rows indent to this window's (possibly padded-out)
         // label width so long labels like "Weekly (Fable)" stay aligned.
         let indent = " ".repeat(pad_label(&w.label(), 10).chars().count());
@@ -269,7 +353,7 @@ pub fn render_planner(
             let points: Vec<f64> = history
                 .quota_series(snap.provider, now - Duration::hours(6), now)
                 .into_iter()
-                .filter(|q| q.kind == w.kind && q.scope == w.scope)
+                .filter(|q| q.matches(w))
                 .map(|q| q.used_percent)
                 .collect();
             if let Some(spark) = sparkline(&points, bar_width.min(30), theme.ascii) {
@@ -335,7 +419,7 @@ pub fn render_planner(
     if lines.len() > height && height > 0 {
         lines.truncate(height.saturating_sub(1));
         lines.push(Line::from(Span::styled(
-            "… panel too short to show every window — resize or press 1/2",
+            "… panel too short to show every window — resize or open the provider view",
             theme.dim(),
         )));
     }
@@ -377,6 +461,8 @@ mod tests {
         scope: Option<&str>,
     ) -> QuotaWindow {
         QuotaWindow {
+            window_name: None,
+            stale: false,
             kind,
             used_percent: used,
             window_minutes: Some(300),

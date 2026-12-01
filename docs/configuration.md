@@ -45,6 +45,13 @@ enabled = true
 # Avoid counting usage already recorded by Claude Code's transcripts.
 skip_upstreams = ["claude-agent"]
 
+[providers.antigravity]
+enabled = true
+# data_dir = "~/.gemini/antigravity-cli"
+# agy_path = "~/.local/bin/agy"
+# Run the CLI's /usage command every five minutes. --offline wins.
+network_quota = false
+
 # A user-defined provider (Gemini, Ollama, OpenRouter, …) fed by JSON you
 # produce. See "Custom provider" below for the schema.
 [providers.custom]

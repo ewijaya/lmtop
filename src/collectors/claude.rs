@@ -345,6 +345,8 @@ impl ClaudeCollector {
             }
             let projection = aggregation::project_quota(samples, ctx.now);
             windows.push(QuotaWindow {
+                window_name: None,
+                stale: false,
                 kind: rw.kind,
                 used_percent: rw.percent,
                 window_minutes: rw.minutes,

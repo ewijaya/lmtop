@@ -365,6 +365,13 @@ mod tests {
             parsed.providers.opencode.skip_upstreams,
             d.providers.opencode.skip_upstreams
         );
+        let reference: toml::Table = toml::from_str(block).unwrap();
+        assert!(
+            reference["providers"]["antigravity"]
+                .get("network_quota")
+                .is_some()
+        );
+        assert_eq!(parsed.providers.antigravity, d.providers.antigravity);
         assert_eq!(parsed.providers.custom.enabled, d.providers.custom.enabled);
         assert_eq!(parsed.providers.custom.name, d.providers.custom.name);
         assert_eq!(parsed.time.week_start_day(), d.time.week_start_day());

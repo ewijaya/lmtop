@@ -458,6 +458,8 @@ impl CodexCollector {
                 .unwrap_or(&[]);
             let projection = aggregation::project_quota(samples, ctx.now);
             windows.push(QuotaWindow {
+                window_name: None,
+                stale: false,
                 kind: QuotaWindowKind::from_window_minutes(*window_minutes),
                 used_percent: latest.used_percent,
                 window_minutes: *window_minutes,

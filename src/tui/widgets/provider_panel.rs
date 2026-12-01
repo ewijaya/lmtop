@@ -64,6 +64,49 @@ fn confidence_suffix(w: &QuotaWindow) -> String {
     }
 }
 
+fn remaining_row(w: &QuotaWindow, theme: &Theme, now: DateTime<Utc>, width: u16) -> Line<'static> {
+    let pct = w.used_percent;
+    let stale = w.is_stale_for(Provider::Antigravity, now);
+    let reset = w
+        .resets_at
+        .map(|t| {
+            format!(
+                "resets {}",
+                t.with_timezone(&chrono::Local).format("%a %H:%M")
+            )
+        })
+        .unwrap_or_else(|| {
+            if pct == 0.0 {
+                "no reset pending".into()
+            } else {
+                "reset unavailable".into()
+            }
+        });
+    let mut spans = vec![Span::styled(pad_label(&w.label(), 18), theme.text())];
+    if width >= 68 {
+        spans.push(Span::styled(
+            bar(10, 100.0 - pct, theme.ascii),
+            if stale {
+                theme.dim()
+            } else {
+                Style::default().fg(theme.gauge_color(pct))
+            },
+        ));
+    }
+    spans.push(Span::styled(
+        format!(
+            " {}{}% left · {reset}",
+            if stale { "stale · last " } else { "" },
+            w.remaining_whole_percent()
+        ),
+        if stale { theme.dim() } else { theme.text() },
+    ));
+    if !stale && w.burn_per_hour.is_some() {
+        spans.push(outlook_span(w, theme, now));
+    }
+    Line::from(spans)
+}
+
 /// Quota + token summary panel for one provider. `detailed` adds capability
 /// and health lines (used by the single-provider views). `history` supplies
 /// the persisted quota samples behind the per-window trend sparkline.
@@ -113,7 +156,10 @@ pub fn render_provider_panel(
         );
         return;
     };
-    if matches!(provider, Provider::OpenCode | Provider::Antigravity) && snap.week.is_none() {
+    if matches!(provider, Provider::OpenCode | Provider::Antigravity)
+        && snap.week.is_none()
+        && snap.quota_windows.is_empty()
+    {
         let message = snap.health.message.as_deref().unwrap_or("no database data");
         frame.render_widget(
             Paragraph::new(Span::styled(
@@ -131,7 +177,13 @@ pub fn render_provider_panel(
         && let Some(week) = &snap.week
     {
         // Leave room for observed usage in the small combined cards.
-        let quota = if snap.shared_plans.is_empty() {
+        let quota = if let Some(w) = snap.tightest_window("Gemini", now) {
+            if w.is_stale_for(Provider::Antigravity, now) {
+                format!("{} quota stale", w.kind.label())
+            } else {
+                format!("{} {}% left", w.label(), w.remaining_whole_percent())
+            }
+        } else if snap.shared_plans.is_empty() {
             "Quota unavailable".into()
         } else {
             let panels = snap
@@ -151,7 +203,13 @@ pub fn render_provider_panel(
                 )),
                 Line::from(Span::styled(
                     if provider == Provider::Antigravity {
-                        "--live for quota".into()
+                        match snap.quota_note.as_deref() {
+                            Some("enable --live for Antigravity quota") => {
+                                "--live for quota".into()
+                            }
+                            Some(reason) => reason.into(),
+                            None => "Gemini quota".into(),
+                        }
                     } else {
                         format!("{} recent sessions", snap.sessions.len())
                     },
@@ -177,6 +235,10 @@ pub fn render_provider_panel(
         });
         for w in windows {
             let pct = w.used_percent;
+            if provider == Provider::Antigravity {
+                lines.push(remaining_row(w, theme, now, inner.width));
+                continue;
+            }
             // A reset time in the past means the window rolled over since
             // this snapshot was captured: the percentage describes a
             // finished window, so it must not render as a live value.
@@ -234,7 +296,7 @@ pub fn render_provider_panel(
                 let points: Vec<f64> = history
                     .quota_series(provider, now - chrono::Duration::hours(3), now)
                     .into_iter()
-                    .filter(|q| q.kind == w.kind && q.scope == w.scope)
+                    .filter(|q| q.matches(w))
                     .map(|q| q.used_percent)
                     .collect();
                 if let Some(spark) = crate::tui::theme::sparkline(&points, 8, theme.ascii) {
@@ -249,7 +311,10 @@ pub fn render_provider_panel(
         }
     } else if provider == Provider::Antigravity {
         lines.push(Line::from(Span::styled(
-            "Quota unavailable (enable --live for Antigravity quota)",
+            format!(
+                "Quota unavailable ({})",
+                snap.quota_note.as_deref().unwrap_or("no quota reading")
+            ),
             theme.dim(),
         )));
     } else if provider == Provider::OpenCode {
@@ -299,7 +364,11 @@ pub fn render_provider_panel(
     } else {
         "idle".to_string()
     };
-    let week_tokens = snap.week.as_ref().map(|w| w.tokens.total()).unwrap_or(0);
+    let week_tokens = snap
+        .week
+        .as_ref()
+        .map(|w| fmt_tokens(w.tokens.total()))
+        .unwrap_or_else(|| "unavailable".into());
     lines.push(Line::from(vec![
         Span::styled(format!("{:<12}", "Observed"), theme.text()),
         Span::styled(
@@ -308,7 +377,7 @@ pub fn render_provider_panel(
         ),
         Span::styled("  ·  ", theme.dim()),
         Span::styled(
-            format!("week {}", fmt_tokens(week_tokens)),
+            format!("week {week_tokens}"),
             Style::default().fg(theme.provider(provider)),
         ),
     ]));
