@@ -2,6 +2,7 @@
 //! conversation. All events come from model-response steps.
 
 mod metadata;
+mod process;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -9,6 +10,7 @@ mod wire;
 use super::store::{UsageStore, project_name};
 use super::{Collector, ScanContext};
 use crate::config::AntigravityConfig;
+use crate::diagnostics::{AntigravityDoctor, redacted_dirs};
 use crate::domain::{
     Capability, CollectorHealth, CollectorStatus, ModelIdentity, Provider, ProviderSnapshot,
     TokenCounts, model_effort,
@@ -352,6 +354,8 @@ struct ScanStats {
 pub struct AntigravityCollector {
     enabled: bool,
     dir: Option<PathBuf>,
+    agy: Option<PathBuf>,
+    spawner: Box<dyn process::Spawner>,
     files: BTreeMap<String, Conversation>,
     models: Models,
     summaries: HashMap<String, Summary>,
@@ -383,11 +387,55 @@ impl AntigravityCollector {
                 .as_deref()
                 .map(expand)
                 .or_else(|| home().map(|p| p.join(".gemini/antigravity-cli"))),
+            agy: process::binary(cfg.agy_path.as_deref()),
+            spawner: Box::new(process::Agy),
             files: BTreeMap::new(),
             models,
             summaries: HashMap::new(),
             stats: ScanStats::default(),
         }
+    }
+
+    pub(crate) fn scan_for_doctor(
+        &mut self,
+        ctx: &ScanContext,
+        offline: bool,
+    ) -> (ProviderSnapshot, AntigravityDoctor) {
+        let snapshot = self.scan(ctx);
+        let version = self
+            .agy
+            .as_deref()
+            .filter(|_| self.enabled && !offline)
+            .and_then(|p| {
+                let output = self
+                    .spawner
+                    .run(p, &["--version"], Duration::from_secs(2))
+                    .ok()?;
+                let text = std::str::from_utf8(&output.stdout).ok()?.trim();
+                (output.code == Some(0)
+                    && !text.is_empty()
+                    && text.len() < 48
+                    && text
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)))
+                .then(|| text.to_owned())
+            });
+        let s = &self.stats;
+        let details = AntigravityDoctor {
+            data_dir: redacted_dirs(self.dir.as_slice()).pop(),
+            found: self.dir.as_ref().is_some_and(|d| d.is_dir()),
+            readable: self.files.values().any(|f| f.signature.is_some()),
+            agy: redacted_dirs(self.agy.as_slice()).pop(),
+            version,
+            conversations: s.conversations,
+            subagents: s.subagents,
+            skipped: s.skipped,
+            missing: s.missing,
+            models: s.models.clone(),
+            unknown: s.unknown.iter().copied().collect(),
+            other: s.other.iter().cloned().collect(),
+        };
+        (snapshot, details)
     }
 
     fn scan_files(&mut self, dir: &Path, ctx: &ScanContext) -> std::io::Result<()> {

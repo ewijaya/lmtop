@@ -44,7 +44,7 @@ pub fn render_weekly(
         let Some(week) = &snap.week else {
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("{:<9}", provider.display_name()),
+                    format!("{:<12}", provider.display_name()),
                     Style::default().fg(theme.provider(*provider)),
                 ),
                 Span::styled("unavailable", theme.dim()),
@@ -62,7 +62,7 @@ pub fn render_weekly(
         }
         lines.push(Line::from(vec![
             Span::styled(
-                format!("{:<9}", provider.display_name()),
+                format!("{:<12}", provider.display_name()),
                 Style::default()
                     .fg(theme.provider(*provider))
                     .add_modifier(ratatui::style::Modifier::BOLD),

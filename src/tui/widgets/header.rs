@@ -41,7 +41,7 @@ pub fn render_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
                 .add_modifier(Modifier::BOLD),
         ));
     } else {
-        for provider in &app.enabled_providers {
+        for provider in app.header_providers() {
             let (color, label) = match app.provider(*provider) {
                 Some(p) => theme.status(p.health.status),
                 None => (theme.dim().fg.unwrap_or_default(), "starting"),
@@ -79,13 +79,14 @@ pub fn render_header(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
 }
 
 pub fn render_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, now: DateTime<Utc>) {
-    let compact_keys = [("1-5", "view"), ("?", "help"), ("q", "quit")];
+    let compact_keys = [("1-6", "view"), ("?", "help"), ("q", "quit")];
     let wide_keys = [
         ("1", "codex"),
         ("2", "claude"),
         ("3", "all"),
         ("4", "planner"),
         ("5", "opencode"),
+        ("6", "antigravity"),
         ("t", "theme"),
         ("?", "help"),
         ("Enter", "detail"),
@@ -98,15 +99,26 @@ pub fn render_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
     // Right side first: freshness per provider is the higher-value half,
     // so it claims its width and the key hints take what is left.
     let mut right = Vec::new();
-    for provider in &app.enabled_providers {
+    for provider in app.header_providers() {
         let freshness = app.freshness(*provider, now);
         let age = app
             .provider(*provider)
             .and_then(|p| p.health.last_scan)
             .map(|t| fmt_age(now.signed_duration_since(t).num_seconds()))
             .unwrap_or_else(|| "-".into());
+        let name = if area.width < 94 && app.enabled_providers.len() >= 4 {
+            match provider {
+                crate::domain::Provider::Codex => "CDX",
+                crate::domain::Provider::Claude => "CL",
+                crate::domain::Provider::OpenCode => "OC",
+                crate::domain::Provider::Antigravity => "AG",
+                crate::domain::Provider::Custom => "Ext",
+            }
+        } else {
+            provider.display_name()
+        };
         right.push(Span::styled(
-            format!("{} ", provider.display_name()),
+            format!("{name} "),
             Style::default().fg(theme.provider_dim(*provider)),
         ));
         right.push(Span::styled(
@@ -124,7 +136,7 @@ pub fn render_footer(frame: &mut Frame, area: Rect, app: &App, theme: &Theme, no
     // text (its own trailing space alone reads as a collision).
     let key_budget = area.width.saturating_sub(right_width + 1);
     let width = |(key, label): &(&str, &str)| (key.len() + label.len() + 3) as u16;
-    let keys: &[(&str, &str)] = if wide_keys[..5].iter().map(width).sum::<u16>() <= key_budget {
+    let keys: &[(&str, &str)] = if wide_keys[..6].iter().map(width).sum::<u16>() <= key_budget {
         &wide_keys
     } else {
         &compact_keys
@@ -158,7 +170,12 @@ mod tests {
 
     fn app_with_providers(now: DateTime<Utc>) -> App {
         let mut app = App::new(now, 5);
-        for provider in [Provider::Codex, Provider::Claude, Provider::OpenCode] {
+        for provider in [
+            Provider::Codex,
+            Provider::Claude,
+            Provider::OpenCode,
+            Provider::Antigravity,
+        ] {
             let snap = ProviderSnapshot::empty(
                 provider,
                 CollectorHealth {
@@ -198,7 +215,11 @@ mod tests {
         for width in [60u16, 80, 100, 110, 120, 140, 160, 200] {
             let row = footer_row(width);
             let freshness_start = row
-                .find("Codex fresh")
+                .find(if width < 94 {
+                    "CDX fresh"
+                } else {
+                    "Codex fresh"
+                })
                 .unwrap_or_else(|| panic!("width {width}: freshness missing entirely: {row:?}"));
             // Whatever precedes the freshness block must be blank padding,
             // not a key hint sliced in half.
@@ -215,12 +236,12 @@ mod tests {
         assert!(row.contains("codex"), "wide footer lost its hints: {row:?}");
         assert!(row.contains("planner"), "wide footer lost hints: {row:?}");
         assert!(
-            row.contains("5 opencode"),
+            row.contains("5 opencode") && row.contains("6 antigravity"),
             "wide footer lost OpenCode: {row:?}"
         );
         let row = footer_row(80);
         assert!(
-            row.contains("1-5") && row.contains("OpenCode fresh"),
+            row.contains("1-6") && row.contains("OC fresh") && row.contains("AG fresh"),
             "{row:?}"
         );
     }

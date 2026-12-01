@@ -137,6 +137,28 @@ def to_hex(rgb):
     return "#{:02x}{:02x}{:02x}".format(*rgb)
 
 
+# Stable Gemini tier hues stay distinguishable even for monochrome source
+# themes. Tint them slightly toward the palette's foreground.
+AGY_DARK = {
+    "antigravity": "4de1b6",
+    "antigravity_dim": "409480",
+    "neon": "7ce892",
+    "carbon": "f0ab68",
+    "hydrogen": "62d7fb",
+    "argon": "ec8bea",
+    "gemini": "a7b5ff",
+}
+AGY_LIGHT = {
+    "antigravity": "087959",
+    "antigravity_dim": "407663",
+    "neon": "13763a",
+    "carbon": "944b13",
+    "hydrogen": "006c94",
+    "argon": "9c388f",
+    "gemini": "475cac",
+}
+
+
 def convert(colors, name):
     for key in ("main_fg", "inactive_fg", "div_line", "hi_fg"):
         if key not in colors:
@@ -165,6 +187,8 @@ def convert(colors, name):
     for provider in ("codex", "claude", "custom"):
         out[f"{provider}_dim"] = mix(out[provider], bg, 0.55)
     out["other_model"] = mix(colors["main_fg"], colors["inactive_fg"], 0.5)
+    for role, hex_value in (AGY_LIGHT if light else AGY_DARK).items():
+        out[role] = mix(bytes.fromhex(hex_value), text, 0.12)
     return out
 
 
@@ -173,6 +197,7 @@ FIELD_ORDER = [
     "good", "warn", "bad",
     "codex", "codex_dim", "claude", "claude_dim", "custom", "custom_dim",
     "fable", "opus", "sonnet", "haiku", "gpt", "other_model",
+    *AGY_DARK,
 ]
 
 

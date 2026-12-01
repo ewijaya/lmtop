@@ -45,7 +45,10 @@ pub fn render_session_detail(
         .unwrap_or_default();
     let height = (14
         + models.len() as u16
-        + u16::from(session.provider == Provider::OpenCode)
+        + u16::from(matches!(
+            session.provider,
+            Provider::OpenCode | Provider::Antigravity
+        ))
         + note.len() as u16)
         .min(area.height);
     let rect = centered(area, width, height);
@@ -104,7 +107,7 @@ pub fn render_session_detail(
         ),
     ]));
 
-    if session.provider == Provider::OpenCode {
+    if matches!(session.provider, Provider::OpenCode | Provider::Antigravity) {
         lines.push(Line::from(vec![
             label("upstream"),
             Span::styled(
@@ -190,7 +193,7 @@ pub fn render_session_detail(
                 ),
             ]));
         }
-        None if session.provider == Provider::OpenCode => {
+        None if matches!(session.provider, Provider::OpenCode | Provider::Antigravity) => {
             let context = session.context_tokens.map_or_else(
                 || "unavailable".into(),
                 |tokens| format!("{} tokens (window unavailable)", fmt_tokens(tokens)),

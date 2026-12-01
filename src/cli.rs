@@ -22,7 +22,7 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// Monitor a single provider (codex, claude, opencode, or custom).
+    /// Monitor a single provider (codex, claude, opencode, antigravity/agy, or custom).
     #[arg(long, global = true)]
     provider: Option<Provider>,
 
@@ -225,7 +225,13 @@ fn render_snapshot_text(snapshot: &UsageSnapshot) -> String {
         }
         if snap.quota_windows.is_empty() {
             if snap.shared_plans.is_empty() {
-                out.push_str("  quota:        unavailable\n");
+                if *provider == Provider::Antigravity {
+                    out.push_str(
+                        "  quota:        unavailable (enable --live for Antigravity quota)\n",
+                    );
+                } else {
+                    out.push_str("  quota:        unavailable\n");
+                }
             }
             for plan in &snap.shared_plans {
                 out.push_str(&format!("  quota:        {}\n", plan.pointer()));
@@ -386,7 +392,7 @@ fn render_line(snapshot: &UsageSnapshot, color: bool, now: chrono::DateTime<Utc>
 
     let mut parts: Vec<String> = Vec::new();
     for (provider, snap) in &snapshot.providers {
-        if *provider == Provider::OpenCode {
+        if matches!(provider, Provider::OpenCode | Provider::Antigravity) {
             if let Some(week) = &snap.week {
                 let name = paint(provider_color(*provider), provider.display_name());
                 let tokens = crate::tui::theme::fmt_tokens(week.tokens.total());
@@ -497,6 +503,23 @@ fn doctor_cmd(cfg: &Config, config_path: Option<PathBuf>) -> Result<()> {
     open_doctor.opencode = Some(details);
     providers.push(open_doctor);
 
+    let mut antigravity = AntigravityCollector::from_config(&cfg.providers.antigravity);
+    let (snapshot, details) = antigravity.scan_for_doctor(&ctx, cfg.ui.offline);
+    let mut ag_doctor = crate::diagnostics::ProviderDoctor::from_snapshot(
+        crate::diagnostics::DiscoveryInfo {
+            provider: Provider::Antigravity,
+            installed: details.found,
+            session_dirs: vec![],
+            session_files: details.conversations as u64,
+            auth_present: false,
+            cli_version: details.version.clone(),
+        },
+        cfg.providers.antigravity.enabled,
+        &snapshot,
+    );
+    ag_doctor.antigravity = Some(details);
+    providers.push(ag_doctor);
+
     // The custom provider only appears in doctor when actually configured.
     if cfg.providers.custom.source.is_some() || cfg.providers.custom.command.is_some() {
         let mut custom = CustomCollector::from_config(&cfg.providers.custom);
@@ -573,7 +596,8 @@ fn tui_cmd(cfg: Config, provider_filter: Option<Provider>) -> Result<()> {
         Some(Provider::Codex) => View::Codex,
         Some(Provider::Claude) => View::Claude,
         Some(Provider::OpenCode) => View::OpenCode,
-        Some(Provider::Antigravity | Provider::Custom) | None => View::Combined,
+        Some(Provider::Antigravity) => View::Antigravity,
+        Some(Provider::Custom) | None => View::Combined,
     };
     app.reduced_motion = cfg.ui.reduced_motion;
     app.enabled_providers = Provider::ALL

@@ -380,8 +380,14 @@ mod tests {
         let mut snap = snapshot_with(vec![sample("2026-07-17T10:04:00Z", 100, 20)], vec![]);
         snap.provider = Provider::OpenCode;
         store.record(&snap, now);
+        snap.provider = Provider::Antigravity;
+        store.record(&snap, now);
         let reloaded = HistoryStore::open(path.clone(), 30, now).unwrap();
         let since = "2026-07-17T10:00:00Z".parse().unwrap();
+        assert_eq!(
+            reloaded.rate_series(Provider::Antigravity, since, now)[0].input_tokens,
+            100
+        );
         assert_eq!(
             reloaded.rate_series(Provider::OpenCode, since, now)[0].input_tokens,
             100

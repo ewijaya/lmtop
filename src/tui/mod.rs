@@ -165,6 +165,7 @@ fn map_key(code: KeyCode, modifiers: KeyModifiers) -> Option<KeyAction> {
         KeyCode::Char('2') => Some(KeyAction::View(View::Claude)),
         KeyCode::Char('3') => Some(KeyAction::View(View::Combined)),
         KeyCode::Char('4') => Some(KeyAction::View(View::Planner)),
+        KeyCode::Char('6') => Some(KeyAction::View(View::Antigravity)),
         KeyCode::Char('5') => Some(KeyAction::View(View::OpenCode)),
         KeyCode::Char('s') => Some(KeyAction::Focus(Panel::Sessions)),
         KeyCode::Char('m') => Some(KeyAction::Focus(Panel::Breakdown)),
@@ -205,7 +206,7 @@ fn panel_rects(app: &App, area: Rect) -> Vec<(Panel, Rect)> {
             ]);
             rects
         }
-        View::Codex | View::Claude | View::OpenCode => {
+        View::Codex | View::Claude | View::OpenCode | View::Antigravity => {
             let l = layout::provider(area);
             vec![
                 (Panel::Providers, l.panel),
@@ -295,6 +296,7 @@ fn draw(frame: &mut Frame, app: &App, theme: &Theme) {
         View::Combined => draw_combined(frame, app, theme, now),
         View::Codex => draw_provider(frame, app, theme, now, Provider::Codex),
         View::Claude => draw_provider(frame, app, theme, now, Provider::Claude),
+        View::Antigravity => draw_provider(frame, app, theme, now, Provider::Antigravity),
         View::OpenCode => draw_provider(frame, app, theme, now, Provider::OpenCode),
         View::Planner => draw_planner(frame, app, theme, now),
     }

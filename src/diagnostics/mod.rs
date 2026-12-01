@@ -48,6 +48,79 @@ pub struct ProviderDoctor {
     pub capabilities: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) opencode: Option<OpenCodeDoctor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) antigravity: Option<AntigravityDoctor>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct AntigravityDoctor {
+    pub data_dir: Option<String>,
+    pub found: bool,
+    pub readable: bool,
+    pub agy: Option<String>,
+    pub version: Option<String>,
+    pub conversations: usize,
+    pub subagents: usize,
+    pub skipped: usize,
+    pub missing: usize,
+    pub models: BTreeMap<String, usize>,
+    pub unknown: Vec<u64>,
+    pub other: Vec<String>,
+}
+
+impl AntigravityDoctor {
+    fn render(&self, out: &mut String) {
+        let state = if self.readable {
+            "found, read-only OK"
+        } else if self.found {
+            "found"
+        } else {
+            "not found"
+        };
+        out.push_str(&format!(
+            "  data dir:          {} ({state})\n  agy:               {} (version {})\n",
+            self.data_dir.as_deref().unwrap_or("unavailable"),
+            self.agy.as_deref().unwrap_or("unavailable"),
+            self.version.as_deref().unwrap_or("unavailable")
+        ));
+        if self.found {
+            out.push_str(&format!(
+                "  conversations:     {} (subagents: {}, skipped/unreadable: {})\n",
+                self.conversations, self.subagents, self.skipped
+            ));
+            if self.readable {
+                out.push_str(&format!("  generations:       {} counted in retention · {} response steps without usage\n", self.models.values().sum::<usize>(),self.missing));
+                let models = self
+                    .models
+                    .iter()
+                    .map(|(id, n)| format!("{id} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                out.push_str(&format!(
+                    "  models:            {}\n",
+                    if models.is_empty() { "none" } else { &models }
+                ));
+                let unknown = self
+                    .unknown
+                    .iter()
+                    .map(u64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                out.push_str(&format!(
+                    "  unknown enums:     {}\n",
+                    if unknown.is_empty() { "none" } else { &unknown }
+                ));
+                if !self.other.is_empty() {
+                    out.push_str(&format!(
+                        "  unknown counters:  {} (excluded from totals)\n",
+                        self.other.join(", ")
+                    ));
+                }
+            }
+        }
+        out.push_str("  cache writes:      not reported by agy (counted as 0)\n");
+        out.push_str("  live quota:        unavailable (enable --live for Antigravity quota)\n");
+    }
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -173,6 +246,7 @@ impl ProviderDoctor {
                 .map(|c| c.label().to_string())
                 .collect(),
             opencode: None,
+            antigravity: None,
         }
     }
 }
@@ -191,6 +265,8 @@ impl DoctorReport {
             out.push_str(&format!("  enabled:        {}\n", p.enabled));
             out.push_str(&format!("  installed:      {}\n", d.installed));
             if let Some(details) = &p.opencode {
+                details.render(&mut out);
+            } else if let Some(details) = &p.antigravity {
                 details.render(&mut out);
             } else {
                 if let Some(v) = &d.cli_version {

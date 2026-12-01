@@ -27,7 +27,7 @@ pub fn too_small(area: Rect) -> bool {
 }
 
 pub fn combined(area: Rect, provider_count: usize) -> CombinedLayout {
-    let provider_count = provider_count.clamp(1, 4);
+    let provider_count = provider_count.clamp(1, crate::domain::Provider::ALL.len());
     let narrow = area.width < NARROW_WIDTH;
     let (panel_h, chart_h, bottom_h) = match area.height {
         ..=24 => (5, 5, 6),
@@ -153,7 +153,7 @@ pub struct PlannerLayout {
 
 /// Layout for the planner view (key 4): full-height provider sections.
 pub fn planner(area: Rect, provider_count: usize) -> PlannerLayout {
-    let provider_count = provider_count.clamp(1, 4);
+    let provider_count = provider_count.clamp(1, crate::domain::Provider::ALL.len());
     let mut constraints = vec![Constraint::Length(1)];
     constraints.extend(std::iter::repeat_n(
         Constraint::Ratio(1, provider_count as u32),

@@ -104,7 +104,9 @@ pub fn render_planner(
     });
 
     if windows.is_empty() && provider != Provider::OpenCode {
-        let reason = if snap.supports(Capability::ProviderQuota) {
+        let reason = if provider == Provider::Antigravity {
+            "Quota unavailable (enable --live for Antigravity quota)"
+        } else if snap.supports(Capability::ProviderQuota) {
             "no recent provider quota data — try --live"
         } else {
             "provider quota not exposed"

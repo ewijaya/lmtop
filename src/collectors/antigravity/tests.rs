@@ -269,3 +269,36 @@ fn sql_allowlist_and_discovery() {
     assert_eq!(s.health.status, CollectorStatus::Unavailable);
     assert!(s.week.is_none());
 }
+
+#[test]
+fn doctor_reports_retained_model_counts_and_uses_the_injected_cli() {
+    struct Version;
+    impl process::Spawner for Version {
+        fn run(
+            &self,
+            _: &Path,
+            args: &[&str],
+            _: Duration,
+        ) -> Result<process::Output, &'static str> {
+            assert_eq!(args, ["--version"]);
+            Ok(process::Output {
+                code: Some(0),
+                stdout: b"1.5.21\n".to_vec(),
+            })
+        }
+    }
+    let f = Fixture::new();
+    let db = f.conversation(ROOT, None);
+    let u = encode_usage("r", &[(1, 1532), (2, 20), (3, 30), (16, 10)]);
+    insert(&db, 1, 15, &fixture::step(-1, &u, 0));
+    insert(&db, 2, 15, &[]);
+    let mut c = collector(&f);
+    c.agy = Some(f.dir.path().join("fake-agy"));
+    c.spawner = Box::new(Version);
+    let (_, d) = c.scan_for_doctor(&ctx(), false);
+    assert!(d.found && d.readable);
+    assert_eq!(d.version.as_deref(), Some("1.5.21"));
+    assert_eq!((d.conversations, d.missing, d.skipped), (1, 1, 0));
+    assert_eq!(d.models["gemini-4-neon"], 1);
+    assert_eq!(d.other, ["agy_field_16"]);
+}

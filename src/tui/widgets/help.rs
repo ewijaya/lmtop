@@ -11,6 +11,7 @@ const KEYS: &[(&str, &str)] = &[
     ("3", "Combined view"),
     ("4", "Planner view"),
     ("5", "OpenCode view"),
+    ("6", "Antigravity view"),
     ("s", "Focus sessions"),
     ("m", "Focus model breakdown"),
     ("w", "Focus weekly usage"),

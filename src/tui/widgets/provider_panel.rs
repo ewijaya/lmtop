@@ -102,7 +102,7 @@ pub fn render_provider_panel(
     frame.render_widget(block, area);
 
     let Some(snap) = snapshot else {
-        let message = if provider == Provider::OpenCode {
+        let message = if matches!(provider, Provider::OpenCode | Provider::Antigravity) {
             "unavailable (collector not running yet)"
         } else {
             "starting…"
@@ -113,7 +113,7 @@ pub fn render_provider_panel(
         );
         return;
     };
-    if provider == Provider::OpenCode && snap.week.is_none() {
+    if matches!(provider, Provider::OpenCode | Provider::Antigravity) && snap.week.is_none() {
         let message = snap.health.message.as_deref().unwrap_or("no database data");
         frame.render_widget(
             Paragraph::new(Span::styled(
@@ -125,7 +125,7 @@ pub fn render_provider_panel(
         );
         return;
     }
-    if provider == Provider::OpenCode
+    if matches!(provider, Provider::OpenCode | Provider::Antigravity)
         && !detailed
         && inner.width < 50
         && let Some(week) = &snap.week
@@ -150,7 +150,11 @@ pub fn render_provider_panel(
                     Style::default().fg(theme.provider(provider)),
                 )),
                 Line::from(Span::styled(
-                    format!("{} recent sessions", snap.sessions.len()),
+                    if provider == Provider::Antigravity {
+                        "--live for quota".into()
+                    } else {
+                        format!("{} recent sessions", snap.sessions.len())
+                    },
                     theme.dim(),
                 )),
             ]),
@@ -243,6 +247,11 @@ pub fn render_provider_panel(
             }
             lines.push(Line::from(spans));
         }
+    } else if provider == Provider::Antigravity {
+        lines.push(Line::from(Span::styled(
+            "Quota unavailable (enable --live for Antigravity quota)",
+            theme.dim(),
+        )));
     } else if provider == Provider::OpenCode {
         if snap.shared_plans.is_empty() {
             lines.push(Line::from(vec![

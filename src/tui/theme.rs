@@ -68,6 +68,13 @@ pub struct Palette {
     pub claude_dim: Rgb,
     pub opencode: Rgb,
     pub opencode_dim: Rgb,
+    pub antigravity: Rgb,
+    pub antigravity_dim: Rgb,
+    pub neon: Rgb,
+    pub carbon: Rgb,
+    pub hydrogen: Rgb,
+    pub argon: Rgb,
+    pub gemini: Rgb,
     pub custom: Rgb,
     pub custom_dim: Rgb,
     pub fable: Rgb,
@@ -103,6 +110,13 @@ fn dark() -> Palette {
         claude_dim: Rgb(148, 94, 47),
         opencode: Rgb(178, 147, 255),
         opencode_dim: Rgb(105, 83, 155),
+        antigravity: Rgb(77, 225, 182),
+        antigravity_dim: Rgb(64, 148, 128),
+        neon: Rgb(124, 232, 146),
+        carbon: Rgb(240, 171, 104),
+        hydrogen: Rgb(98, 215, 251),
+        argon: Rgb(236, 139, 234),
+        gemini: Rgb(167, 181, 255),
         custom: Rgb(126, 222, 190),
         custom_dim: Rgb(62, 118, 100),
         fable: Rgb(214, 143, 255),
@@ -131,6 +145,13 @@ fn light() -> Palette {
         claude_dim: Rgb(214, 164, 124),
         opencode: Rgb(101, 55, 183),
         opencode_dim: Rgb(157, 126, 210),
+        antigravity: Rgb(8, 121, 89),
+        antigravity_dim: Rgb(64, 118, 99),
+        neon: Rgb(19, 118, 58),
+        carbon: Rgb(148, 75, 19),
+        hydrogen: Rgb(0, 108, 148),
+        argon: Rgb(156, 56, 143),
+        gemini: Rgb(71, 92, 172),
         custom: Rgb(16, 128, 96),
         custom_dim: Rgb(120, 180, 160),
         fable: Rgb(130, 60, 190),
@@ -526,7 +547,7 @@ impl Theme {
             Provider::Codex => self.color(self.palette().codex, Color::Cyan),
             Provider::Claude => self.color(self.palette().claude, Color::Yellow),
             Provider::OpenCode => self.color(self.palette().opencode, Color::Magenta),
-            Provider::Antigravity => self.color(self.palette().good, Color::LightGreen),
+            Provider::Antigravity => self.color(self.palette().antigravity, Color::LightGreen),
             Provider::Custom => self.color(self.palette().custom, Color::Green),
         }
     }
@@ -536,7 +557,7 @@ impl Theme {
             Provider::Codex => self.color(self.palette().codex_dim, Color::Blue),
             Provider::Claude => self.color(self.palette().claude_dim, Color::DarkGray),
             Provider::OpenCode => self.color(self.palette().opencode_dim, Color::DarkGray),
-            Provider::Antigravity => self.color(self.palette().dim, Color::DarkGray),
+            Provider::Antigravity => self.color(self.palette().antigravity_dim, Color::DarkGray),
             Provider::Custom => self.color(self.palette().custom_dim, Color::DarkGray),
         }
     }
@@ -548,12 +569,12 @@ impl Theme {
             ModelFamily::ClaudeSonnet => self.color(self.palette().sonnet, Color::LightYellow),
             ModelFamily::ClaudeHaiku => self.color(self.palette().haiku, Color::Green),
             ModelFamily::Gpt => self.color(self.palette().gpt, Color::Cyan),
-            ModelFamily::GeminiNeon
-            | ModelFamily::GeminiCarbon
-            | ModelFamily::GeminiHydrogen
-            | ModelFamily::GeminiArgon
-            | ModelFamily::Gemini
-            | ModelFamily::Other => self.color(self.palette().other_model, Color::Gray),
+            ModelFamily::GeminiNeon => self.color(self.palette().neon, Color::LightGreen),
+            ModelFamily::GeminiCarbon => self.color(self.palette().carbon, Color::Yellow),
+            ModelFamily::GeminiHydrogen => self.color(self.palette().hydrogen, Color::LightCyan),
+            ModelFamily::GeminiArgon => self.color(self.palette().argon, Color::LightMagenta),
+            ModelFamily::Gemini => self.color(self.palette().gemini, Color::LightBlue),
+            ModelFamily::Other => self.color(self.palette().other_model, Color::Gray),
         }
     }
 
@@ -742,6 +763,30 @@ mod tests {
             graph_symbol: GraphSymbol::default(),
             palettes: Arc::new(vec![palette]),
             index: 0,
+        }
+    }
+
+    #[test]
+    fn gemini_tiers_have_distinct_colors_in_every_shipped_palette() {
+        for p in builtin_palettes() {
+            for depth in [
+                ColorDepth::TrueColor,
+                ColorDepth::Indexed256,
+                ColorDepth::Ansi16,
+            ] {
+                let theme = test_theme(depth, p.clone());
+                let colors: std::collections::HashSet<_> = [
+                    ModelFamily::GeminiNeon,
+                    ModelFamily::GeminiCarbon,
+                    ModelFamily::GeminiHydrogen,
+                    ModelFamily::GeminiArgon,
+                    ModelFamily::Gemini,
+                ]
+                .into_iter()
+                .map(|family| theme.model(family))
+                .collect();
+                assert_eq!(colors.len(), 5, "{} {depth:?}", p.name);
+            }
         }
     }
 

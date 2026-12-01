@@ -176,7 +176,7 @@ pub fn render_sessions(
 
     let widths: Vec<Constraint> = if narrow {
         vec![
-            Constraint::Length(9),
+            Constraint::Length(12),
             Constraint::Min(10),
             Constraint::Length(7),
             Constraint::Length(8),
@@ -184,7 +184,7 @@ pub fn render_sessions(
         ]
     } else {
         vec![
-            Constraint::Length(9),
+            Constraint::Length(12),
             Constraint::Length(14),
             Constraint::Length(7),
             Constraint::Length(7),

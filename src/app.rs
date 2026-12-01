@@ -15,6 +15,7 @@ pub enum View {
     /// Capacity planning: race bars, burn scenarios, week pacing.
     Planner,
     OpenCode,
+    Antigravity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,7 +126,12 @@ impl App {
             refresh_secs,
             stale_after_secs: (refresh_secs as i64 * 3).max(30),
             should_quit: false,
-            enabled_providers: vec![Provider::Codex, Provider::Claude, Provider::OpenCode],
+            enabled_providers: vec![
+                Provider::Codex,
+                Provider::Claude,
+                Provider::OpenCode,
+                Provider::Antigravity,
+            ],
             history: None,
             alerts: Vec::new(),
             chart_mode: ChartMode::Rate,
@@ -174,6 +180,16 @@ impl App {
         }
     }
 
+    pub fn header_providers(&self) -> impl Iterator<Item = &Provider> {
+        self.enabled_providers.iter().filter(|&&p| {
+            p != Provider::Antigravity
+                || self.view == View::Antigravity
+                || self
+                    .provider(p)
+                    .is_some_and(|s| s.health.status != crate::domain::CollectorStatus::Unavailable)
+        })
+    }
+
     /// Providers relevant to the current view, in display order.
     pub fn view_providers(&self) -> Vec<Provider> {
         match self.view {
@@ -182,13 +198,14 @@ impl App {
                 .iter()
                 .copied()
                 .filter(|&provider| {
-                    provider != Provider::OpenCode
+                    !matches!(provider, Provider::OpenCode | Provider::Antigravity)
                         || self.provider(provider).is_some_and(|p| p.week.is_some())
                 })
                 .collect(),
             View::Codex => vec![Provider::Codex],
             View::Claude => vec![Provider::Claude],
             View::OpenCode => vec![Provider::OpenCode],
+            View::Antigravity => vec![Provider::Antigravity],
         }
     }
 

@@ -45,7 +45,7 @@ pub(super) fn step(data: &[u8]) -> Result<Option<Step>, Invalid> {
             10 => {
                 v.number()?;
             } // Visible output is already in field 3.
-            2..=20 => {
+            n if (2..=20).contains(&n) => {
                 if let Value::Number(value) = v {
                     tokens.other.insert(format!("agy_field_{n}"), value);
                 }
